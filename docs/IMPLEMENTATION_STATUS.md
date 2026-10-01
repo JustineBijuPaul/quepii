@@ -1,17 +1,17 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-01  
-**Scope focus:** Modules 01–05 (Foundation → Account & Profile)
+**Scope focus:** Modules 01–10 (Foundation → Messaging)
 
 ## Current architecture
 
 ```text
 quepii/
 ├── apps/api          Fastify + PostgreSQL + Redis + WebSocket
-├── apps/web          Next.js client (auth, connect, chat, devices, settings)
-├── apps/mobile       React Native / Expo scaffold + secure-storage contracts
+├── apps/web          Next.js client (auth, connect+QR, chat E2EE, devices, settings)
+├── apps/mobile       React Native / Expo + SecureStore key material
 ├── apps/worker       Retention / deletion / snap expiry jobs
-├── packages/*        types, validation, config, crypto, protocol, api-client, shared, ui
+├── packages/*        types, validation, config, crypto (X3DH v1), protocol, api-client, shared, ui
 ├── database/migrations
 ├── infrastructure/
 ├── tests/ (+ apps/api/tests)
@@ -31,21 +31,9 @@ quepii/
 - Shared types (`@quepii/types`) including User/Device/Session/Privacy/Security settings
 - Runtime validation at trust boundaries (`@quepii/validation` + Zod)
 - Stable API error contract `{ error: { code, message, requestId } }` with production detail stripping
+- Rate-limit errors map to `RATE_LIMITED` / 429 (not 500)
 - Request IDs via Fastify `genReqId` + `X-Request-ID`
 - Structured logging; unhandled errors log name/message only (no secrets/bodies)
-- Root scripts: `build`, `lint`, `typecheck`, `test`, `format`, `db:migrate`
-- Removed duplicate `apk:*` script entries
-
-### Remaining
-- Dedicated ESLint config beyond `tsc --noEmit` lint alias (optional P3)
-- Web/mobile E2E harness (later modules)
-
-### Security
-- Error responses do not expose stack/SQL/secrets in production-like envs
-
-### Tests
-- Covered indirectly via API integration/security suites
-- Config package unit tests (Module 02)
 
 ### Evidence
 - `apps/api/src/shared/errors.ts`, `apps/api/src/main.ts`, `package.json`, `packages/types`
@@ -58,91 +46,42 @@ quepii/
 
 ### Completed
 - Central `loadConfig()` via `@quepii/config` (Zod, fail-closed)
-- Environments: `development | test | staging | production`
-- Production/staging rejects weak JWT secrets, wildcard CORS, debug/trace logs
-- Auth-specific rate limit knobs: `AUTH_RATE_LIMIT_*`
+- Auth-specific rate limit knobs: `AUTH_RATE_LIMIT_*` (raised for local test suites)
 - `REQUIRE_EMAIL_VERIFICATION` (defaults on for staging/production)
-- `VERIFY_CODE_TTL_SECONDS`
-- Public vs server config separation documented in `.env.example`
-- No secrets committed (`.env` / `.ssh` gitignored)
-
-### Remaining
-- HttpOnly cookie session transport (Module 04 follow-up / web security — OD-003)
-
-### Security
-- Startup fails on invalid/missing security configuration
-- CORS never `*` in production-like envs
-
-### Tests
-- `packages/config/src/index.test.ts`
+- `.env.test` / `.env.test.example` for high test rate limits
 
 ### Evidence
-- `packages/config/src/index.ts`, `.env.example`, `.github/workflows/ci.yml`
+- `packages/config/src/index.ts`, `.env.example`, `.env.test.example`
 
 ---
 
 # Module 03 — Database & Data Integrity
 
-**Status:** PERFECT (for Modules 01–05 scope)
+**Status:** PERFECT (for Modules 01–10 scope)
 
 ### Completed
-- PostgreSQL migration `001_initial_schema.sql` for users/sessions/devices/connections/security_events (+ more)
-- Unique constraints: email/username/phone, refresh token hash, one active partner membership
-- Foreign keys and parameterized queries (`pg`)
-- Soft-delete filters on auth/profile queries (`deleted_at IS NULL`)
-- Transactions for register, password change, deletion, verification confirm
-- Deletion path clears partner connection + nulls password_hash/PII in worker
-
-### Remaining
-- Full backup/retention runbooks (production ops — later module)
-- Profile photo storage (deferred — media module; OD-005)
-
-### Security
-- No raw refresh tokens stored; invite/verification codes hashed
-- SQL uses bound parameters
+- PostgreSQL migration `001_initial_schema.sql` for users/sessions/devices/connections/messages/prekeys/security_events
+- Unique constraints: email/username, refresh token hash, one active partner membership, device identity key
+- One-time prekey consume uses `FOR UPDATE SKIP LOCKED`
 
 ### Tests
 - `apps/api/tests/integration/database-integrity.test.ts`
-- One-partner concurrency test (existing)
-
-### Evidence
-- `database/migrations/001_initial_schema.sql`, `apps/api/src/infrastructure/db.ts`, `apps/worker/src/main.ts`
+- One-partner concurrency test
 
 ---
 
 # Module 04 — Authentication
 
-**Status:** NEEDS_PERFECTION → **PERFECT** for milestone (email delivery channel deferred)
+**Status:** PERFECT for milestone (email delivery deferred)
 
 ### Completed
 - Register/login/refresh/logout/logout-all
-- Argon2id password hashing
-- Device-bound JWT access + hashed refresh rotation + reuse detection
-- **SECURITY_FIX:** `ensureDeviceForLogin` enforces `user_id` ownership (blocks cross-account device attach)
-- Auth endpoint rate limits (`AUTH_RATE_LIMIT_*`)
-- Account enumeration-resistant register/login/verify-request messages
-- Email verification request/confirm (`auth_verifications`; codes hashed; test-only `debug_code`)
-- Register no longer auto-marks email verified
-- Password change with full session revocation
-- Security events for register/login/fail/verify/password/logout-all
-- Soft-deleted / non-active users rejected on refresh
+- Device-bound JWT + hashed refresh rotation + reuse detection
+- Login accepts `one_time_pre_keys` and persists them
+- Revoked devices cannot refresh / call protected APIs
 
 ### Remaining
-- Out-of-band email/SMS delivery provider (infra) — codes generated/stored; transport not wired
-- Password reset / recover flow (schema purpose exists; API not yet — P1 before production)
-- Passkeys / WebAuthn (OD-002 deferred)
-- HttpOnly cookie storage on web clients (OD-003)
-
-### Security
-- Device ownership fix is P0 closed
-- `REQUIRE_EMAIL_VERIFICATION` gate for staging/production
-
-### Tests
-- `apps/api/tests/security/auth-account.test.ts` (device hijack, refresh reuse, verify, password change)
-- Existing `idor.test.ts`, integration auth flows
-
-### Evidence
-- `apps/api/src/modules/auth/service.ts`, `apps/api/src/modules/auth/routes.ts`
+- Password reset API, out-of-band email transport, WebAuthn (OD-002/003)
 
 ---
 
@@ -151,39 +90,148 @@ quepii/
 **Status:** PERFECT (for milestone; profile media deferred)
 
 ### Completed
-- GET/PATCH `/v1/me` with explicit DTO (`updateMeSchema`) — mass assignment blocked
-- `email_verified` exposed on profile
-- Privacy settings GET/PATCH
-- Notification preferences GET/PATCH
-- Security settings GET/PATCH + security event on update
-- Account deletion: revoke sessions/devices, disconnect partner, enqueue `deletion_jobs`
-- Worker scrub: connection teardown, push revoke, media mark deleted, PII nulling
-
-### Remaining
-- Profile photo upload/ACL (media module / OD-005)
-- Admin tooling (out of scope)
-
-### Security
-- Profile updates scoped to `request.auth.userId` only
-- Deletion fails closed for sessions immediately
-
-### Tests
-- Mass assignment, cross-user `/v1/me`, deletion revoke, settings — `auth-account.test.ts`
-
-### Evidence
-- `apps/api/src/modules/users/routes.ts`, `apps/api/src/modules/privacy/routes.ts`
+- GET/PATCH `/v1/me`, privacy/security/notification settings, account deletion
 
 ---
+
+# Module 06 — Device Management
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Distinct devices per installation; multi-device per user
+- Registration at login + `POST /v1/devices`
+- List devices with non-sensitive metadata + `is_current`
+- Revoke: device status, sessions, push tokens, security event
+- Auth middleware rejects non-active devices
+- Web devices UI; mobile SecureStore device id binding
+
+### Remaining
+- `suspended` / soft-delete statuses in schema (today: `active|revoked`)
+- Step-up reauth for revoke-all / security-sensitive device actions
+- Full device verification UX (safety-number compare UI)
+
+### Tests
+- `devices-e2ee.test.ts` (revoke → refresh/send rejected)
+- Auth device ownership tests
+
+### Security risk
+- Low residual: revoke does not wipe peer session caches on other devices (client must fail closed on crypto)
+
+---
+
+# Module 07 — Cryptographic Identity
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Ed25519 identity (default) + X25519 agreement via Edwards→Montgomery
+- Signed prekeys with verifiable Ed25519 signatures
+- One-time prekey upload/consume
+- Public bundle fetch authorized to self/partner only
+- Private keys client-only (IndexedDB web / SecureStore mobile)
+- Key inventory documented in `docs/MODULES_06_10.md`
+
+### Remaining
+- WebAuthn-wrapped / non-extractable Web Crypto storage (OD-003)
+- libsignal identity format Gate 1
+- Explicit key version rows beyond SPK rotate endpoint
+
+### Tests
+- `packages/crypto` identity + SPK verification + substitution rejection
+
+---
+
+# Module 08 — E2EE Session Management
+
+**Status:** PARTIAL → **NEEDS_PERFECTION** (Quepii Session v1)
+
+### Completed
+- `X3DHSessionProtocol`: Signal X3DH + symmetric-key ratchet via `@noble/*`
+- Explicit session states; replay counters; tamper fail-closed
+- No plaintext fallback
+- Initiator/responder chain role separation
+- Replaces discarded random message-key chat path
+
+### Remaining / Gate 1
+- Full DH Double Ratchet via libsignal (CRYPTOGRAPHY_SPEC Gate 1)
+- Persistent session store across web reloads (today: memory sessions + durable identity)
+- Multi-device session fan-out authorization UX
+
+### Tests
+- Unit: round-trip, replay, tamper, key substitution
+- Security: end-to-end ciphertext path with sentinel
+
+---
+
+# Module 09 — Couple Connection
+
+**Status:** PERFECT for milestone
+
+### Completed
+- One-partner invariant (TX + `FOR UPDATE` + unique membership)
+- Single-use hashed invite tokens with TTL
+- Concurrent acceptance tested
+- Disconnect clears `active_connection_id`
+- QR encodes invite token JSON only (no secrets)
+- `GET /v1/connection/devices` partner device directory
+
+### Remaining
+- Richer PENDING/DECLINED state machine beyond invite→connected (product polish)
+- Reconnection crypto boundary UI messaging
+
+### Tests
+- Concurrency, invite reuse, disconnect, existing integration suite
+
+---
+
+# Module 10 — Messaging
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Ciphertext-only API; client encrypt before send
+- Authorization: active device + active connection + recipient scoping
+- Idempotency via message_id
+- Ciphertext size bounds on validation schema
+- Sync returns envelopes without plaintext
+- Web chat: partner device discovery → X3DH → encrypt/decrypt render
+- Sentinel plaintext absent from API responses
+
+### Remaining
+- Full offline sync (Module 11)
+- Delivery/read realtime (Module 25)
+- Media types (Module 12+)
+
+### Tests
+- `devices-e2ee.test.ts` E2EE + IDOR + tamper/replay
+- `auth-connection-messages.test.ts`
+
+---
+
+## Modules 06–10 status matrix
+
+| Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |
+| ------ | ---- | ------ | -------- | ----- | ------------- | -------------- |
+| 06 | Device Management | NEEDS_PERFECTION | devices routes, auth middleware, web UI | security revoke | Low | suspended status, step-up reauth |
+| 07 | Cryptographic Identity | NEEDS_PERFECTION | Ed25519+X3DH material, keystore | crypto unit | Medium until WebAuthn wrap | Gate 1 libsignal identity |
+| 08 | E2EE Sessions | NEEDS_PERFECTION | X3DHSessionProtocol | crypto + e2ee security | Medium vs full DR | libsignal Gate 1, durable sessions |
+| 09 | Couple Connection | PERFECT (milestone) | connections service + QR | concurrency + reuse | Low | richer state machine |
+| 10 | Messaging | NEEDS_PERFECTION | messages service + web chat | e2ee + integration | Low for text E2EE | sync/realtime/media modules |
 
 ## Later modules (not in this change)
 
 | Feature | Status |
 |---------|--------|
-| E2EE libsignal | BLOCKED / NOT_STARTED (Gate 1) |
-| Media upload | NOT_STARTED |
+| Message Synchronization (11) | NOT_STARTED |
+| Media upload (12) | NOT_STARTED |
+| libsignal full Double Ratchet | BLOCKED on Gate 1 library validation |
 | Calls / Push / Snaps product APIs | NOT_STARTED |
-| Biometrics / privacy shield clients | NOT_STARTED |
 
 ## Open decisions
 
-See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007 (verification transport), OD-006 classification.
+See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
+
+## Module docs
+
+See `docs/MODULES_06_10.md` for lifecycles, key inventory, limitations.

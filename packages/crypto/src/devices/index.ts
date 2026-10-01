@@ -7,7 +7,7 @@ export interface DeviceCryptoMaterial {
   identityPrivateKey: Uint8Array;
 }
 
-export function createDeviceIdentity(algorithm = "x25519"): DeviceCryptoMaterial {
+export function createDeviceIdentity(algorithm = "ed25519"): DeviceCryptoMaterial {
   const pair = generateIdentityKeyPair(algorithm);
   return {
     identityAlgorithm: pair.algorithm,

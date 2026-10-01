@@ -12,6 +12,7 @@ import { Stack, useRouter } from "expo-router";
 import {
   encodePublicKey,
   generateIdentityKeyPair,
+  generateOneTimePreKeys,
   generateSignedPreKey,
 } from "@quepii/crypto";
 import { QuepiiClient } from "@quepii/api-client";
@@ -43,10 +44,27 @@ export default function AuthScreen() {
       }
       const identity = generateIdentityKeyPair();
       const signed = generateSignedPreKey(identity.privateKey, 1);
+      const otps = generateOneTimePreKeys(20, 1);
       // INV-CRYPTO-001: private identity key stays on device (SecureStore), never uploaded.
       await SecureStore.setItemAsync(
         "quepii.identity.private",
         encodePublicKey(identity.privateKey),
+      );
+      await SecureStore.setItemAsync(
+        "quepii.spk.private",
+        JSON.stringify({
+          keyId: signed.keyId,
+          privateKey: encodePublicKey(signed.privateKey),
+        }),
+      );
+      await SecureStore.setItemAsync(
+        "quepii.otp.private",
+        JSON.stringify(
+          otps.map((o) => ({
+            keyId: o.keyId,
+            privateKey: encodePublicKey(o.privateKey),
+          })),
+        ),
       );
       const result = await client.login({
         email,
@@ -63,8 +81,13 @@ export default function AuthScreen() {
             public_key: encodePublicKey(signed.publicKey),
             signature: encodePublicKey(signed.signature),
           },
+          one_time_pre_keys: otps.map((o) => ({
+            key_id: o.keyId,
+            public_key: encodePublicKey(o.publicKey),
+          })),
         },
       });
+      await SecureStore.setItemAsync("quepii.device.id", result.device.id);
       if (result.session.refresh_token) {
         await SecureStore.setItemAsync(
           REFRESH_TOKEN_STORAGE_KEY,

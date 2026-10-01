@@ -6,6 +6,7 @@ import {
   createInvitation,
   disconnectConnection,
   getActiveConnection,
+  listPartnerDevices,
   redeemInvitation,
 } from "./service.js";
 
@@ -14,6 +15,15 @@ export async function connectionRoutes(app: FastifyInstance) {
     try {
       const connection = await getActiveConnection(request.auth!.userId);
       return reply.send(connection);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
+  app.get("/v1/connection/devices", { preHandler: requireAuth }, async (request, reply) => {
+    try {
+      const devices = await listPartnerDevices(request.auth!.userId);
+      return reply.send(devices);
     } catch (err) {
       return sendError(reply, request, err);
     }

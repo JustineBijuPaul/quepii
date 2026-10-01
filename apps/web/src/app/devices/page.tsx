@@ -25,13 +25,7 @@ export default function DevicesPage() {
   }, [router]);
 
   async function revoke(deviceId: string) {
-    await fetch(
-      `${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001"}/v1/devices/${deviceId}/revoke`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${getAccessToken()}` },
-      },
-    );
+    await api.revokeDevice(deviceId);
     await load();
   }
 

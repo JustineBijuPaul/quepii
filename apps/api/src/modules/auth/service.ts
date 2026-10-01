@@ -118,6 +118,15 @@ async function ensureDeviceForLogin(
     );
   }
 
+  for (const opk of device.one_time_pre_keys ?? []) {
+    await pool.query(
+      `INSERT INTO one_time_prekeys (id, device_id, key_id, public_key)
+       VALUES ($1,$2,$3,$4)
+       ON CONFLICT (device_id, key_id) DO NOTHING`,
+      [newId(), deviceId, opk.key_id, decodeKeyMaterial(opk.public_key)],
+    );
+  }
+
   await recordSecurityEvent(userId, deviceId, "device.registered", {
     platform: device.platform,
   });

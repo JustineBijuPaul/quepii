@@ -2,14 +2,19 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
 import { getAccessToken } from "@/lib/session";
 
+/**
+ * QR encodes only the one-time invite token (no passwords, keys, or session tokens).
+ */
 export default function ConnectPage() {
   const router = useRouter();
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [redeemToken, setRedeemToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [partnerName, setPartnerName] = useState<string | null>(null);
@@ -27,6 +32,10 @@ export default function ConnectPage() {
         }
       })
       .catch(() => undefined);
+
+    const params = new URLSearchParams(window.location.search);
+    const tokenFromUrl = params.get("token");
+    if (tokenFromUrl) setRedeemToken(tokenFromUrl);
   }, [router]);
 
   async function createInvite() {
@@ -35,6 +44,12 @@ export default function ConnectPage() {
       const invite = await api.createInvite();
       setInviteToken(invite.token);
       setExpiresAt(invite.expires_at);
+      const payload = JSON.stringify({
+        v: 1,
+        type: "quepii.connection.invite",
+        token: invite.token,
+      });
+      setQrDataUrl(await QRCode.toDataURL(payload, { margin: 1, width: 220 }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create invite");
     }
@@ -44,7 +59,14 @@ export default function ConnectPage() {
     e.preventDefault();
     setError(null);
     try {
-      const connection = await api.redeemInvite(redeemToken.trim());
+      let token = redeemToken.trim();
+      try {
+        const parsed = JSON.parse(token) as { token?: string };
+        if (parsed?.token) token = parsed.token;
+      } catch {
+        // plain token
+      }
+      const connection = await api.redeemInvite(token);
       setPartnerName(connection.partner.display_name ?? "Partner");
       router.push("/chat");
     } catch (err) {
@@ -68,7 +90,7 @@ export default function ConnectPage() {
           </div>
         ) : null}
         <div style={{ display: "grid", gap: "1rem" }}>
-          <Button onClick={createInvite}>Generate invite link token</Button>
+          <Button onClick={createInvite}>Generate invite QR / token</Button>
           {inviteToken ? (
             <div
               style={{
@@ -79,6 +101,14 @@ export default function ConnectPage() {
                 fontSize: "0.85rem",
               }}
             >
+              {qrDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={qrDataUrl}
+                  alt="Connection invite QR code"
+                  style={{ display: "block", margin: "0 auto 0.75rem", borderRadius: 8 }}
+                />
+              ) : null}
               <div>{inviteToken}</div>
               {expiresAt ? (
                 <div style={{ color: "var(--qp-ink-muted)", marginTop: "0.5rem" }}>
@@ -89,7 +119,7 @@ export default function ConnectPage() {
           ) : null}
           <form onSubmit={redeem} style={{ display: "grid", gap: "0.75rem" }}>
             <TextField
-              placeholder="Paste invite token"
+              placeholder="Paste invite token or QR JSON"
               value={redeemToken}
               onChange={(e) => setRedeemToken(e.target.value)}
               required

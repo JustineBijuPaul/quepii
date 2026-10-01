@@ -29,6 +29,15 @@ export const loginSchema = z.object({
           signature: z.string().min(1),
         })
         .optional(),
+      one_time_pre_keys: z
+        .array(
+          z.object({
+            key_id: z.coerce.number().int().nonnegative(),
+            public_key: z.string().min(1),
+          }),
+        )
+        .max(100)
+        .optional(),
     })
     .optional(),
 });
@@ -93,8 +102,9 @@ export const sendMessageSchema = z.object({
     "reaction",
   ]),
   protocol_version: z.number().int().positive().default(1),
-  ciphertext: z.string().min(1),
-  protocol_header: z.string().optional(),
+  /** Base64url ciphertext; bounded to keep Module 10 text envelopes sane (media uses Module 12). */
+  ciphertext: z.string().min(1).max(96_000),
+  protocol_header: z.string().max(4096).optional(),
   client_created_at: z.string().datetime().optional(),
   expires_at: z.string().datetime().optional(),
 });

@@ -186,6 +186,41 @@ export async function redeemInvitation(redeemerUserId: string, token: string) {
   });
 }
 
+/**
+ * List active partner devices for prekey/session establishment.
+ * Never returns private keys or session tokens.
+ */
+export async function listPartnerDevices(userId: string) {
+  const connection = await getActiveConnection(userId);
+  if (!("id" in connection) || !connection.id || !connection.partner) {
+    throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "No active connection.", 404);
+  }
+  const partnerId = connection.partner.id;
+  const result = await pool.query(
+    `SELECT id, platform, device_name, verification_status, status, last_seen_at, created_at,
+            identity_key_algorithm, identity_public_key
+     FROM devices
+     WHERE user_id = $1 AND status = 'active'
+     ORDER BY last_seen_at DESC NULLS LAST, created_at DESC`,
+    [partnerId],
+  );
+  return {
+    connection_id: connection.id,
+    conversation_id: connection.conversation_id,
+    devices: result.rows.map((d) => ({
+      id: d.id,
+      platform: d.platform,
+      device_name: d.device_name,
+      verification_status: d.verification_status,
+      status: d.status,
+      last_seen_at: d.last_seen_at?.toISOString?.() ?? null,
+      created_at: d.created_at.toISOString(),
+      identity_algorithm: d.identity_key_algorithm,
+      identity_key: Buffer.from(d.identity_public_key).toString("base64url"),
+    })),
+  };
+}
+
 export async function disconnectConnection(userId: string) {
   return withTransaction(async (client) => {
     const user = await client.query(

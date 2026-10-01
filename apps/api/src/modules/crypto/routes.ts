@@ -57,7 +57,8 @@ export async function cryptoRoutes(app: FastifyInstance) {
       const { deviceId } = request.params as { deviceId: string };
 
       const device = await pool.query(
-        `SELECT d.id, d.user_id, d.identity_public_key, d.status, u.active_connection_id
+        `SELECT d.id, d.user_id, d.identity_public_key, d.identity_key_algorithm, d.status,
+                u.active_connection_id
          FROM devices d
          JOIN users u ON u.id = d.user_id
          WHERE d.id = $1`,
@@ -111,6 +112,7 @@ export async function cryptoRoutes(app: FastifyInstance) {
 
       return reply.send({
         device_id: deviceId,
+        identity_algorithm: target.identity_key_algorithm,
         identity_key: Buffer.from(target.identity_public_key).toString("base64url"),
         signed_pre_key: {
           id: signed.rows[0].key_id,

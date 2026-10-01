@@ -1,11 +1,13 @@
 /**
  * Session establishment API surface for Signal-compatible protocol.
- * Concrete Double Ratchet state must live only on trusted endpoints.
+ * Concrete session state must live only on trusted endpoints.
  */
 
 export interface PreKeyBundle {
   deviceId: string;
   identityKey: Uint8Array;
+  /** Defaults to ed25519 when omitted. */
+  identityAlgorithm?: string;
   signedPreKey: {
     keyId: number;
     publicKey: Uint8Array;
@@ -24,7 +26,7 @@ export interface SessionStore {
 }
 
 export interface MessagingProtocol {
-  /** Establish outbound session from a prekey bundle (X3DH + Double Ratchet). */
+  /** Establish outbound session from a prekey bundle (X3DH + symmetric ratchet). */
   processPreKeyBundle(bundle: PreKeyBundle): Promise<void>;
   encrypt(remoteDeviceId: string, plaintext: Uint8Array): Promise<{
     ciphertext: Uint8Array;
@@ -38,17 +40,26 @@ export interface MessagingProtocol {
 }
 
 /**
- * Placeholder protocol adapter. Production MUST inject a libsignal-backed
- * implementation after Gate 1 library validation (CRYPTOGRAPHY_SPEC §Gates).
+ * Placeholder until a MessagingProtocol is injected.
+ * Production clients use X3DHSessionProtocol (Noble) or libsignal after Gate 1.
  */
 export class UnconfiguredProtocol implements MessagingProtocol {
   processPreKeyBundle(): Promise<void> {
-    return Promise.reject(new Error("MessagingProtocol not configured — use libsignal adapter"));
+    return Promise.reject(new Error("MessagingProtocol not configured — use X3DHSessionProtocol or libsignal"));
   }
   encrypt(): Promise<{ ciphertext: Uint8Array; protocolHeader: Uint8Array }> {
-    return Promise.reject(new Error("MessagingProtocol not configured — use libsignal adapter"));
+    return Promise.reject(new Error("MessagingProtocol not configured — use X3DHSessionProtocol or libsignal"));
   }
   decrypt(): Promise<Uint8Array> {
-    return Promise.reject(new Error("MessagingProtocol not configured — use libsignal adapter"));
+    return Promise.reject(new Error("MessagingProtocol not configured — use X3DHSessionProtocol or libsignal"));
   }
 }
+
+export {
+  X3DHSessionProtocol,
+  MemorySessionStore,
+  SESSION_PROTOCOL_VERSION,
+  type DeviceCryptoStore,
+  type LocalPreKeyMaterial,
+  type SessionStateLabel,
+} from "./x3dh.js";

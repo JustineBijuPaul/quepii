@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  generateIdentityKeyPair,
+  generateOneTimePreKeys,
+  generateSignedPreKey,
+  verifySignedPreKey,
+} from "../identity/index.js";
+import {
+  MemorySessionStore,
+  X3DHSessionProtocol,
+  type DeviceCryptoStore,
+  type LocalPreKeyMaterial,
+} from "./index.js";
+
+function makeDeviceStore(
+  identity: ReturnType<typeof generateIdentityKeyPair>,
+  prekeys: LocalPreKeyMaterial,
+): DeviceCryptoStore {
+  return {
+    async getIdentity() {
+      return identity;
+    },
+    async getLocalPreKeys() {
+      return prekeys;
+    },
+    async consumeOneTimePreKey(keyId: number) {
+      prekeys.oneTimePreKeys.delete(keyId);
+    },
+  };
+}
+
+test("signed prekey verifies against Ed25519 identity", () => {
+  const identity = generateIdentityKeyPair();
+  const spk = generateSignedPreKey(identity.privateKey, 7);
+  assert.equal(verifySignedPreKey(identity.publicKey, spk), true);
+
+  const other = generateIdentityKeyPair();
+  assert.equal(verifySignedPreKey(other.publicKey, spk), false);
+
+  const tampered = { ...spk, publicKey: new Uint8Array(spk.publicKey) };
+  tampered.publicKey[0] ^= 1;
+  assert.equal(verifySignedPreKey(identity.publicKey, tampered), false);
+});
+
+test("X3DH session: encrypt/decrypt round-trip + replay/tamper rejection", async () => {
+  const aliceId = generateIdentityKeyPair();
+  const bobId = generateIdentityKeyPair();
+  const bobSpk = generateSignedPreKey(bobId.privateKey, 1);
+  const bobOtps = generateOneTimePreKeys(3, 10);
+  const bobPrekeys: LocalPreKeyMaterial = {
+    signedPreKey: bobSpk,
+    oneTimePreKeys: new Map(bobOtps.map((o) => [o.keyId, o])),
+  };
+
+  const aliceStore = new MemorySessionStore();
+  const bobStore = new MemorySessionStore();
+  const alice = new X3DHSessionProtocol(aliceStore, makeDeviceStore(aliceId, {
+    signedPreKey: generateSignedPreKey(aliceId.privateKey, 1),
+    oneTimePreKeys: new Map(),
+  }));
+  const bob = new X3DHSessionProtocol(bobStore, makeDeviceStore(bobId, bobPrekeys));
+
+  const bobDeviceId = "11111111-1111-1111-1111-111111111111";
+  const aliceDeviceId = "22222222-2222-2222-2222-222222222222";
+
+  await alice.processPreKeyBundle({
+    deviceId: bobDeviceId,
+    identityKey: bobId.publicKey,
+    identityAlgorithm: bobId.algorithm,
+    signedPreKey: {
+      keyId: bobSpk.keyId,
+      publicKey: bobSpk.publicKey,
+      signature: bobSpk.signature,
+    },
+    oneTimePreKey: {
+      keyId: bobOtps[0]!.keyId,
+      publicKey: bobOtps[0]!.publicKey,
+    },
+  });
+
+  const plaintext = new TextEncoder().encode("QUEPII_PLAINTEXT_SENTINEL_12345");
+  const sealed = await alice.encrypt(bobDeviceId, plaintext);
+  const opened = await bob.decrypt(aliceDeviceId, sealed.ciphertext, sealed.protocolHeader);
+  assert.equal(new TextDecoder().decode(opened), "QUEPII_PLAINTEXT_SENTINEL_12345");
+
+  await assert.rejects(
+    () => bob.decrypt(aliceDeviceId, sealed.ciphertext, sealed.protocolHeader),
+    /replayed/,
+  );
+
+  const tampered = new Uint8Array(sealed.ciphertext);
+  tampered[0] ^= 0xff;
+  // Establish a fresh session for tamper test
+  const bob2Prekeys: LocalPreKeyMaterial = {
+    signedPreKey: bobSpk,
+    oneTimePreKeys: new Map(bobOtps.slice(1).map((o) => [o.keyId, o])),
+  };
+  const bob2Store = new MemorySessionStore();
+  const alice2Store = new MemorySessionStore();
+  const alice2 = new X3DHSessionProtocol(alice2Store, makeDeviceStore(aliceId, {
+    signedPreKey: generateSignedPreKey(aliceId.privateKey, 2),
+    oneTimePreKeys: new Map(),
+  }));
+  const bob2 = new X3DHSessionProtocol(bob2Store, makeDeviceStore(bobId, bob2Prekeys));
+  await alice2.processPreKeyBundle({
+    deviceId: bobDeviceId,
+    identityKey: bobId.publicKey,
+    signedPreKey: {
+      keyId: bobSpk.keyId,
+      publicKey: bobSpk.publicKey,
+      signature: bobSpk.signature,
+    },
+    oneTimePreKey: {
+      keyId: bobOtps[1]!.keyId,
+      publicKey: bobOtps[1]!.publicKey,
+    },
+  });
+  const sealed2 = await alice2.encrypt(bobDeviceId, plaintext);
+  const badCt = new Uint8Array(sealed2.ciphertext);
+  badCt[3] ^= 1;
+  await assert.rejects(
+    () => bob2.decrypt(aliceDeviceId, badCt, sealed2.protocolHeader),
+    /CRYPTO_VERIFICATION_FAILED/,
+  );
+});
+
+test("X3DH rejects key substitution on signed prekey", async () => {
+  const aliceId = generateIdentityKeyPair();
+  const bobId = generateIdentityKeyPair();
+  const attacker = generateIdentityKeyPair();
+  const bobSpk = generateSignedPreKey(bobId.privateKey, 1);
+  const attackerSpk = generateSignedPreKey(attacker.privateKey, 1);
+
+  const alice = new X3DHSessionProtocol(
+    new MemorySessionStore(),
+    makeDeviceStore(aliceId, {
+      signedPreKey: generateSignedPreKey(aliceId.privateKey, 1),
+      oneTimePreKeys: new Map(),
+    }),
+  );
+
+  await assert.rejects(
+    () =>
+      alice.processPreKeyBundle({
+        deviceId: "33333333-3333-3333-3333-333333333333",
+        identityKey: bobId.publicKey,
+        signedPreKey: {
+          keyId: attackerSpk.keyId,
+          publicKey: attackerSpk.publicKey,
+          signature: attackerSpk.signature,
+        },
+      }),
+    /signed prekey signature invalid/,
+  );
+
+  // Substituting public key but keeping bob's signature must fail
+  await assert.rejects(
+    () =>
+      alice.processPreKeyBundle({
+        deviceId: "33333333-3333-3333-3333-333333333333",
+        identityKey: bobId.publicKey,
+        signedPreKey: {
+          keyId: bobSpk.keyId,
+          publicKey: attackerSpk.publicKey,
+          signature: bobSpk.signature,
+        },
+      }),
+    /signed prekey signature invalid/,
+  );
+});

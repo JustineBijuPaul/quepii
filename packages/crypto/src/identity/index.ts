@@ -1,10 +1,17 @@
-import { ed25519, x25519 } from "@noble/curves/ed25519";
+import {
+  ed25519,
+  edwardsToMontgomeryPriv,
+  edwardsToMontgomeryPub,
+  x25519,
+} from "@noble/curves/ed25519";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex, concatBytes, hexToBytes, randomBytes } from "@noble/hashes/utils";
 
 export const IDENTITY_ALGORITHMS = {
-  X25519: "x25519",
+  /** Preferred: Ed25519 identity for SPK signatures; X25519 agreement via Edwards→Montgomery. */
   ED25519: "ed25519",
+  /** Legacy ECDH-only identity (cannot verify signed prekeys without a published signing key). */
+  X25519: "x25519",
 } as const;
 
 export interface IdentityKeyPair {
@@ -16,9 +23,12 @@ export interface IdentityKeyPair {
 /**
  * INV-CRYPTO-001: Private identity keys never leave the trusted endpoint.
  * This module runs only on clients (or isolated crypto tests).
+ *
+ * Default identity is Ed25519 so signed prekeys can be verified with the
+ * published identity public key (CRYPTOGRAPHY_SPEC §Identity signatures).
  */
 export function generateIdentityKeyPair(
-  algorithm: string = IDENTITY_ALGORITHMS.X25519,
+  algorithm: string = IDENTITY_ALGORITHMS.ED25519,
 ): IdentityKeyPair {
   if (algorithm === IDENTITY_ALGORITHMS.ED25519) {
     const privateKey = ed25519.utils.randomPrivateKey();
@@ -33,21 +43,62 @@ export function generateIdentityKeyPair(
   throw new Error(`Unsupported identity algorithm: ${algorithm}`);
 }
 
+/** Convert Ed25519 identity material to X25519 for X3DH agreement. */
+export function identityToAgreementPrivate(identityPrivateKey: Uint8Array, algorithm: string): Uint8Array {
+  if (algorithm === IDENTITY_ALGORITHMS.ED25519) {
+    return edwardsToMontgomeryPriv(identityPrivateKey);
+  }
+  if (algorithm === IDENTITY_ALGORITHMS.X25519) {
+    return identityPrivateKey;
+  }
+  throw new Error(`Unsupported identity algorithm: ${algorithm}`);
+}
+
+export function identityToAgreementPublic(identityPublicKey: Uint8Array, algorithm: string): Uint8Array {
+  if (algorithm === IDENTITY_ALGORITHMS.ED25519) {
+    return edwardsToMontgomeryPub(identityPublicKey);
+  }
+  if (algorithm === IDENTITY_ALGORITHMS.X25519) {
+    return identityPublicKey;
+  }
+  throw new Error(`Unsupported identity algorithm: ${algorithm}`);
+}
+
+function spkSigningPayload(publicKey: Uint8Array, keyId: number): Uint8Array {
+  return concatBytes(publicKey, uint64Be(keyId));
+}
+
+/**
+ * Generate an X25519 signed prekey. Signature is Ed25519 over (spk_public || key_id).
+ * Requires an Ed25519 identity private key.
+ */
 export function generateSignedPreKey(identityPrivateKey: Uint8Array, keyId: number) {
   const privateKey = x25519.utils.randomPrivateKey();
   const publicKey = x25519.getPublicKey(privateKey);
-  // Sign prekey with Ed25519 derived from identity material hash for interim scaffolding.
-  // Production clients MUST use libsignal-compatible signed prekeys per CRYPTOGRAPHY_SPEC.
-  const signingSeed = sha256(identityPrivateKey);
-  const signature = ed25519.sign(concatBytes(publicKey, uint64Be(keyId)), signingSeed);
+  const signature = ed25519.sign(spkSigningPayload(publicKey, keyId), identityPrivateKey);
   return { keyId, publicKey, privateKey, signature };
 }
 
-export function generateOneTimePreKeys(count: number) {
+export function verifySignedPreKey(
+  identityPublicKey: Uint8Array,
+  signed: { keyId: number; publicKey: Uint8Array; signature: Uint8Array },
+): boolean {
+  try {
+    return ed25519.verify(
+      signed.signature,
+      spkSigningPayload(signed.publicKey, signed.keyId),
+      identityPublicKey,
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function generateOneTimePreKeys(count: number, startKeyId = 1) {
   return Array.from({ length: count }, (_, i) => {
     const privateKey = x25519.utils.randomPrivateKey();
     const publicKey = x25519.getPublicKey(privateKey);
-    return { keyId: i + 1, publicKey, privateKey };
+    return { keyId: startKeyId + i, publicKey, privateKey };
   });
 }
 
@@ -100,4 +151,4 @@ function uint64Be(n: number): Uint8Array {
   return out;
 }
 
-export { hexToBytes, bytesToHex, randomBytes };
+export { hexToBytes, bytesToHex, randomBytes, bytesToBase64Url, base64UrlToBytes };

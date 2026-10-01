@@ -2,14 +2,10 @@
 
 import { type FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  encodePublicKey,
-  generateIdentityKeyPair,
-  generateSignedPreKey,
-} from "@quepii/crypto";
 import { BrandMark, Button, Panel, TextField } from "@quepii/ui";
 import { ApkDownloadCard } from "@/components/ApkDownloadCard";
 import { api } from "@/lib/api";
+import { bindDeviceId, loadOrCreateDeviceKeys } from "@/lib/keystore";
 import { setSession } from "@/lib/session";
 
 export default function AuthPage() {
@@ -29,27 +25,18 @@ export default function AuthPage() {
       if (mode === "register") {
         await api.register({ email, password, display_name: displayName || undefined });
       }
-      const identity = generateIdentityKeyPair();
-      // Private identity key stays in memory for this session bootstrap only.
-      // Production: persist via Web Crypto / IndexedDB wrapped with WebAuthn.
-      const signed = generateSignedPreKey(identity.privateKey, 1);
+      // Private keys stay in IndexedDB — only public material is uploaded.
+      const keys = await loadOrCreateDeviceKeys();
       const result = await api.login({
         email,
         password,
         device: {
           platform: "web",
           device_name: "Quepii Web",
-          identity_key: {
-            algorithm: identity.algorithm,
-            public_key: encodePublicKey(identity.publicKey),
-          },
-          signed_pre_key: {
-            key_id: signed.keyId,
-            public_key: encodePublicKey(signed.publicKey),
-            signature: encodePublicKey(signed.signature),
-          },
+          ...keys.publicDevicePayload,
         },
       });
+      await bindDeviceId(result.device.id);
       setSession(result.session.access_token, result.session.refresh_token);
       router.push("/connect");
     } catch (err) {

@@ -36,6 +36,17 @@ export function sendError(
     });
   }
 
+  const maybe = err as { statusCode?: number; message?: string };
+  if (maybe?.statusCode === 429) {
+    return reply.status(429).send({
+      error: {
+        code: ErrorCodes.RATE_LIMITED,
+        message: "Too many requests. Please retry later.",
+        requestId: request.id,
+      },
+    });
+  }
+
   request.log.error({ err: { name: (err as Error)?.name, message: (err as Error)?.message } }, "unhandled error");
   return reply.status(500).send({
     error: {
