@@ -25,6 +25,7 @@ out/
 .vscode/
 *.swp
 *.swo
+.ssh/
 
 # Logs / coverage
 logs/
