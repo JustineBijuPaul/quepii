@@ -4,8 +4,10 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { decodePublicKey } from "@quepii/crypto";
 import { Button, Panel, TextField } from "@quepii/ui";
+import { encodePublicKey } from "@quepii/crypto";
 import { api } from "@/lib/api";
 import { decodeBytes, encodeBytes, getMessagingProtocol } from "@/lib/keystore";
+import { encryptAndUploadMedia } from "@/lib/media";
 import { getAccessToken } from "@/lib/session";
 
 interface ChatMessage {
@@ -33,6 +35,8 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [ready, setReady] = useState(false);
+  const [stickerKeys, setStickerKeys] = useState<string[]>([]);
+  const [recording, setRecording] = useState(false);
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -57,6 +61,16 @@ export default function ChatPage() {
         }
         setPartnerDeviceId(target.id);
         setReady(true);
+
+        try {
+          const packs = await api.listStickerPacks();
+          if (packs.packs[0]) {
+            const pack = await api.getStickerPack(packs.packs[0].pack_id);
+            setStickerKeys(pack.stickers.map((s) => s.sticker_key));
+          }
+        } catch {
+          // sticker catalog optional for chat render
+        }
 
         const protocol = await getMessagingProtocol();
         const sync = await api.syncMessages(connection.conversation_id);
@@ -112,51 +126,134 @@ export default function ChatPage() {
     return protocol;
   }
 
-  async function send(e: FormEvent) {
-    e.preventDefault();
-    if (!conversationId || !partnerDeviceId || !text.trim() || !ready) {
-      setError("Chat is not ready.");
-      return;
+  async function sendEncryptedPayload(
+    plaintext: string,
+    messageType: "text" | "sticker" | "media" | "voice_note" | "reaction" | "snap",
+  ) {
+    if (!conversationId || !partnerDeviceId || !ready) {
+      throw new Error("Chat is not ready.");
     }
-    setError(null);
+    let protocol = await getMessagingProtocol();
+    let sealed;
     try {
-      let protocol = await getMessagingProtocol();
-      let sealed;
-      try {
-        sealed = await protocol.encrypt(partnerDeviceId, new TextEncoder().encode(text));
-      } catch (err) {
-        const missing =
-          err instanceof Error && err.message.includes("SESSION_INVALID: no session");
-        if (!missing) throw err;
-        protocol = await ensureOutboundSession(partnerDeviceId);
-        sealed = await protocol.encrypt(partnerDeviceId, new TextEncoder().encode(text));
-      }
-      const messageId = crypto.randomUUID();
-      const ciphertext = encodeBytes(sealed.ciphertext);
-      const protocol_header = encodeBytes(sealed.protocolHeader);
-      await api.sendMessage({
-        conversation_id: conversationId,
+      sealed = await protocol.encrypt(partnerDeviceId, new TextEncoder().encode(plaintext));
+    } catch (err) {
+      const missing =
+        err instanceof Error && err.message.includes("SESSION_INVALID: no session");
+      if (!missing) throw err;
+      protocol = await ensureOutboundSession(partnerDeviceId);
+      sealed = await protocol.encrypt(partnerDeviceId, new TextEncoder().encode(plaintext));
+    }
+    const messageId = crypto.randomUUID();
+    const ciphertext = encodeBytes(sealed.ciphertext);
+    const protocol_header = encodeBytes(sealed.protocolHeader);
+    await api.sendMessage({
+      conversation_id: conversationId,
+      message_id: messageId,
+      recipient_device_id: partnerDeviceId,
+      message_type: messageType,
+      ciphertext,
+      protocol_header,
+      idempotency_key: messageId,
+    });
+    setMessages((prev) => [
+      {
         message_id: messageId,
-        recipient_device_id: partnerDeviceId,
-        message_type: "text",
         ciphertext,
         protocol_header,
-        idempotency_key: messageId,
-      });
+        created_at: new Date().toISOString(),
+        plaintext,
+      },
+      ...prev,
+    ]);
+    return messageId;
+  }
+
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setError(null);
+    try {
+      await sendEncryptedPayload(text, "text");
       setStatus("Encrypted message accepted by server");
-      setMessages((prev) => [
-        {
-          message_id: messageId,
-          ciphertext,
-          protocol_header,
-          created_at: new Date().toISOString(),
-          plaintext: text,
-        },
-        ...prev,
-      ]);
       setText("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Send failed — message was not sent in plaintext");
+    }
+  }
+
+  async function sendSticker(key: string) {
+    setError(null);
+    try {
+      await sendEncryptedPayload(JSON.stringify({ sticker_key: key }), "sticker");
+      setStatus(`Sticker “${key}” sent (E2EE)`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sticker send failed");
+    }
+  }
+
+  async function onPickFile(file: File | null, asSnap = false) {
+    if (!file || !conversationId || !partnerDeviceId) return;
+    setError(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const kind = asSnap ? "snap" : file.type.startsWith("image/") ? "image" : "file";
+      const uploaded = await encryptAndUploadMedia(bytes, kind, file.type || undefined);
+      const envelope = JSON.stringify({
+        media_id: uploaded.mediaId,
+        media_key: encodePublicKey(uploaded.mediaKey),
+        nonce: encodePublicKey(uploaded.nonce),
+        name_hint: file.name.slice(0, 64),
+      });
+      const messageId = await sendEncryptedPayload(envelope, asSnap ? "snap" : "media");
+      await api.linkMessageMedia(messageId, uploaded.mediaId);
+      if (asSnap) {
+        await api.createSnap({
+          message_id: messageId,
+          media_id: uploaded.mediaId,
+          conversation_id: conversationId,
+          view_once: true,
+        });
+        setStatus("Encrypted snap uploaded");
+      } else {
+        setStatus("Encrypted media uploaded");
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Media send failed");
+    }
+  }
+
+  async function toggleVoiceNote() {
+    if (recording) return;
+    setError(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: BlobPart[] = [];
+      recorder.ondataavailable = (ev) => chunks.push(ev.data);
+      setRecording(true);
+      recorder.start();
+      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise<void>((resolve) => {
+        recorder.onstop = () => resolve();
+        recorder.stop();
+      });
+      stream.getTracks().forEach((t) => t.stop());
+      setRecording(false);
+      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const uploaded = await encryptAndUploadMedia(bytes, "voice_note", blob.type, 3);
+      const envelope = JSON.stringify({
+        media_id: uploaded.mediaId,
+        media_key: encodePublicKey(uploaded.mediaKey),
+        nonce: encodePublicKey(uploaded.nonce),
+      });
+      const messageId = await sendEncryptedPayload(envelope, "voice_note");
+      await api.linkMessageMedia(messageId, uploaded.mediaId);
+      setStatus("Encrypted voice note sent");
+    } catch (err) {
+      setRecording(false);
+      setError(err instanceof Error ? err.message : "Voice note failed");
     }
   }
 
@@ -215,6 +312,57 @@ export default function ChatPage() {
             Encrypt & send
           </Button>
         </form>
+        {stickerKeys.length ? (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.75rem" }}>
+            {stickerKeys.map((key) => (
+              <Button key={key} variant="ghost" type="button" onClick={() => sendSticker(key)}>
+                {key}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.75rem" }}>
+          <label style={{ cursor: "pointer" }}>
+            <span
+              style={{
+                display: "inline-block",
+                padding: "0.45rem 0.8rem",
+                borderRadius: 10,
+                background: "rgba(0,0,0,0.22)",
+                fontSize: "0.85rem",
+              }}
+            >
+              Attach file
+            </span>
+            <input
+              type="file"
+              hidden
+              onChange={(e) => onPickFile(e.target.files?.[0] ?? null, false)}
+            />
+          </label>
+          <label style={{ cursor: "pointer" }}>
+            <span
+              style={{
+                display: "inline-block",
+                padding: "0.45rem 0.8rem",
+                borderRadius: 10,
+                background: "rgba(0,0,0,0.22)",
+                fontSize: "0.85rem",
+              }}
+            >
+              Snap
+            </span>
+            <input
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => onPickFile(e.target.files?.[0] ?? null, true)}
+            />
+          </label>
+          <Button type="button" variant="ghost" disabled={recording || !ready} onClick={toggleVoiceNote}>
+            {recording ? "Recording…" : "Voice note (2.5s)"}
+          </Button>
+        </div>
         {status ? <p style={{ color: "var(--qp-accent)" }}>{status}</p> : null}
         {error ? <p style={{ color: "var(--qp-danger)" }}>{error}</p> : null}
         <div style={{ marginTop: "1rem", display: "flex", gap: "0.5rem" }}>

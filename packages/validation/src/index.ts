@@ -133,9 +133,34 @@ export const uploadPrekeysSchema = z.object({
 });
 
 export const createMediaUploadSchema = z.object({
+  kind: z
+    .enum(["image", "video", "document", "file", "voice_note", "snap", "thumbnail"])
+    .default("file"),
   media_type: z.string().max(64).optional(),
   encrypted_size: z.number().int().positive().max(100 * 1024 * 1024),
-  ciphertext_hash: z.string().optional(),
+  ciphertext_hash: z.string().min(1).max(128).optional(),
+  encryption_version: z.number().int().positive().default(1),
+  /** Optional duration hint for voice notes (seconds); enforced client+server. */
+  duration_seconds: z.number().int().positive().max(300).optional(),
+});
+
+export const completeMediaUploadSchema = z.object({
+  media_id: z.string().uuid(),
+  encrypted_size: z.number().int().positive().max(100 * 1024 * 1024),
+  ciphertext_hash: z.string().min(1).max(128),
+});
+
+export const createSnapSchema = z.object({
+  message_id: z.string().uuid(),
+  media_id: z.string().uuid(),
+  conversation_id: z.string().uuid(),
+  expires_at: z.string().datetime().optional(),
+  view_once: z.boolean().default(true),
+});
+
+export const linkMessageMediaSchema = z.object({
+  message_id: z.string().uuid(),
+  media_id: z.string().uuid(),
 });
 
 export const privacySettingsSchema = z.object({
@@ -175,3 +200,6 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type CreateMediaUploadInput = z.infer<typeof createMediaUploadSchema>;
+export type CompleteMediaUploadInput = z.infer<typeof completeMediaUploadSchema>;
+export type CreateSnapInput = z.infer<typeof createSnapSchema>;

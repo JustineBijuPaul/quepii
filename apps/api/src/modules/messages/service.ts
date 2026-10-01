@@ -3,6 +3,7 @@ import { AppError, ErrorCodes } from "@quepii/shared";
 import type { SendMessageInput } from "@quepii/validation";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { decodeKeyMaterial } from "../../shared/crypto-util.js";
+import { encodeSyncCursor, parseAnyCursor } from "./sync-cursor.js";
 
 /**
  * Backend stores and routes ciphertext envelopes only.
@@ -126,6 +127,32 @@ export async function sendEncryptedMessage(
   });
 }
 
+function mapMessageRow(m: Record<string, unknown>, includeCiphertext: boolean) {
+  const deleted = Boolean(m.deleted_at);
+  const expired = m.expires_at ? new Date(m.expires_at as string | Date) < new Date() : false;
+  const unavailable = deleted || expired;
+  return {
+    type: unavailable ? ("message.tombstone" as const) : ("message" as const),
+    version: m.protocol_version as number,
+    conversation_id: m.conversation_id as string,
+    sender_device_id: m.sender_device_id as string,
+    recipient_device_id: (m.recipient_device_id as string | null) ?? null,
+    message_id: m.id as string,
+    message_type: m.message_type as string,
+    ciphertext:
+      includeCiphertext && !unavailable
+        ? Buffer.from(m.ciphertext as Buffer).toString("base64url")
+        : undefined,
+    protocol_header:
+      includeCiphertext && !unavailable && m.protocol_header
+        ? Buffer.from(m.protocol_header as Buffer).toString("base64url")
+        : undefined,
+    created_at: (m.server_received_at as Date).toISOString(),
+    expires_at: m.expires_at ? (m.expires_at as Date).toISOString() : null,
+    deleted: deleted || expired,
+  };
+}
+
 export async function syncMessages(
   auth: { userId: string; deviceId: string },
   conversationId: string,
@@ -145,22 +172,21 @@ export async function syncMessages(
     conversation.status !== "connected" ||
     (conversation.user_a_id !== auth.userId && conversation.user_b_id !== auth.userId)
   ) {
-    throw new AppError(ErrorCodes.FORBIDDEN, "Not authorized for this conversation.", 403);
+    throw new AppError(ErrorCodes.SYNC_NOT_AUTHORIZED, "Not authorized for this conversation.", 403);
   }
 
+  const parsed = parseAnyCursor(cursor, conversationId);
   const params: unknown[] = [conversationId, auth.deviceId, Math.min(limit, 100)];
   let cursorClause = "";
-  if (cursor) {
-    const [ts, id] = cursor.split("|");
+  if (parsed) {
     cursorClause = `AND (m.server_received_at, m.id) < ($4::timestamptz, $5::uuid)`;
-    params.push(ts, id);
+    params.push(parsed.t, parsed.i);
   }
 
   const result = await pool.query(
     `SELECT m.*
      FROM messages m
      WHERE m.conversation_id = $1
-       AND m.deleted_at IS NULL
        AND (m.recipient_device_id = $2 OR m.sender_device_id = $2
             OR m.recipient_device_id IS NULL)
        ${cursorClause}
@@ -169,26 +195,62 @@ export async function syncMessages(
     params,
   );
 
-  const messages = result.rows.map((m) => ({
-    version: m.protocol_version,
-    conversation_id: m.conversation_id,
-    sender_device_id: m.sender_device_id,
-    recipient_device_id: m.recipient_device_id,
-    message_id: m.id,
-    message_type: m.message_type,
-    ciphertext: Buffer.from(m.ciphertext).toString("base64url"),
-    protocol_header: m.protocol_header
-      ? Buffer.from(m.protocol_header).toString("base64url")
-      : undefined,
-    created_at: m.server_received_at.toISOString(),
-  }));
+  const messages = result.rows.map((m) => mapMessageRow(m, true));
+  // Backward-compatible shape + opaque next_cursor
+  const legacy = messages
+    .filter((m) => !m.deleted && m.ciphertext)
+    .map(({ type: _t, deleted: _d, expires_at: _e, ...rest }) => rest);
 
   const last = result.rows[result.rows.length - 1];
   const nextCursor = last
-    ? `${last.server_received_at.toISOString()}|${last.id}`
+    ? encodeSyncCursor({
+        v: 1,
+        t: last.server_received_at.toISOString(),
+        i: last.id,
+        c: conversationId,
+      })
     : null;
 
-  return { messages, next_cursor: nextCursor };
+  await pool.query(
+    `INSERT INTO device_sync_cursors (device_id, cursor_token, updated_at)
+     VALUES ($1, COALESCE($2, ''), now())
+     ON CONFLICT (device_id) DO UPDATE SET cursor_token = EXCLUDED.cursor_token, updated_at = now()`,
+    [auth.deviceId, nextCursor ?? cursor ?? ""],
+  );
+
+  return { messages: legacy, items: messages, next_cursor: nextCursor };
+}
+
+/**
+ * Global incremental sync across the user's active conversation.
+ * Cursor is opaque; cross-conversation cursor IDs cannot escalate access.
+ */
+export async function syncAll(
+  auth: { userId: string; deviceId: string },
+  cursor?: string,
+  limit = 50,
+) {
+  const connection = await pool.query(
+    `SELECT c.id AS conversation_id, conn.user_a_id, conn.user_b_id, conn.status
+     FROM users u
+     JOIN connections conn ON conn.id = u.active_connection_id AND conn.status = 'connected'
+     JOIN conversations c ON c.connection_id = conn.id
+     WHERE u.id = $1`,
+    [auth.userId],
+  );
+  if (!connection.rows[0]) {
+    return { items: [], next_cursor: null };
+  }
+  const conversationId = connection.rows[0].conversation_id as string;
+  const result = await syncMessages(auth, conversationId, cursor, limit);
+  return {
+    items: result.items.map((item) =>
+      item.type === "message.tombstone"
+        ? { type: item.type, message_id: item.message_id, conversation_id: item.conversation_id }
+        : { type: "message", message: item },
+    ),
+    next_cursor: result.next_cursor,
+  };
 }
 
 export async function updateDelivery(

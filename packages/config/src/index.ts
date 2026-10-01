@@ -22,6 +22,15 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((v) => v === "true" || v === "1"),
+  /** local = filesystem ciphertext store; s3 = MinIO/S3 (default). */
+  MEDIA_STORAGE: z.enum(["local", "s3"]).default("s3"),
+  MEDIA_LOCAL_DIR: z.string().optional(),
+  MEDIA_UPLOAD_URL_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+  MEDIA_MAX_IMAGE_BYTES: z.coerce.number().int().positive().default(20 * 1024 * 1024),
+  MEDIA_MAX_VIDEO_BYTES: z.coerce.number().int().positive().default(100 * 1024 * 1024),
+  MEDIA_MAX_VOICE_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
+  MEDIA_MAX_FILE_BYTES: z.coerce.number().int().positive().default(50 * 1024 * 1024),
+  SNAP_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive().default(86_400),
   CORS_ORIGINS: z.string().min(1),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),

@@ -19,10 +19,31 @@ async function expireSnaps() {
     `UPDATE snaps
      SET deleted_at = now()
      WHERE deleted_at IS NULL AND expires_at < now()
+     RETURNING id, media_id`,
+  );
+  for (const row of result.rows) {
+    await pool.query(
+      `UPDATE media_objects
+       SET upload_status = 'deleted', deleted_at = COALESCE(deleted_at, now())
+       WHERE id = $1 AND deleted_at IS NULL`,
+      [row.media_id],
+    );
+  }
+  // Also expire media objects past expires_at (view-once grace / snap TTL)
+  const media = await pool.query(
+    `UPDATE media_objects
+     SET upload_status = 'deleted', deleted_at = now()
+     WHERE deleted_at IS NULL AND expires_at IS NOT NULL AND expires_at < now()
      RETURNING id`,
   );
-  if (result.rowCount) {
-    console.log(JSON.stringify({ job: "expire_snaps", count: result.rowCount }));
+  if (result.rowCount || media.rowCount) {
+    console.log(
+      JSON.stringify({
+        job: "expire_snaps",
+        snaps: result.rowCount,
+        media: media.rowCount,
+      }),
+    );
   }
 }
 

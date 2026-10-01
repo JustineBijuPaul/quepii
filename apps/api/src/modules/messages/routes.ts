@@ -2,7 +2,12 @@ import type { FastifyInstance } from "fastify";
 import { deliveryUpdateSchema, sendMessageSchema } from "@quepii/validation";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
-import { sendEncryptedMessage, syncMessages, updateDelivery } from "./service.js";
+import {
+  sendEncryptedMessage,
+  syncAll,
+  syncMessages,
+  updateDelivery,
+} from "./service.js";
 import { hub } from "../../ws/hub.js";
 
 export async function messageRoutes(app: FastifyInstance) {
@@ -35,6 +40,20 @@ export async function messageRoutes(app: FastifyInstance) {
     }
   });
 
+  app.get("/v1/sync", { preHandler: requireAuth }, async (request, reply) => {
+    try {
+      const query = request.query as { cursor?: string; limit?: string };
+      const result = await syncAll(
+        request.auth!,
+        query.cursor,
+        query.limit ? Number(query.limit) : 50,
+      );
+      return reply.send(result);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
   app.get("/v1/conversations/:conversationId/messages", { preHandler: requireAuth }, async (request, reply) => {
     try {
       const { conversationId } = request.params as { conversationId: string };
@@ -51,10 +70,42 @@ export async function messageRoutes(app: FastifyInstance) {
     }
   });
 
+  app.get("/v1/conversations/:conversationId/sync", { preHandler: requireAuth }, async (request, reply) => {
+    try {
+      const { conversationId } = request.params as { conversationId: string };
+      const query = request.query as { cursor?: string; limit?: string };
+      const result = await syncMessages(
+        request.auth!,
+        conversationId,
+        query.cursor,
+        query.limit ? Number(query.limit) : 50,
+      );
+      return reply.send({
+        items: result.items,
+        next_cursor: result.next_cursor,
+      });
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
   app.post("/v1/messages/:messageId/delivery", { preHandler: requireAuth }, async (request, reply) => {
     try {
       const { messageId } = request.params as { messageId: string };
       const body = deliveryUpdateSchema.parse(request.body);
+      const result = await updateDelivery(request.auth!, messageId, body.status);
+      return reply.send(result);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
+  app.post("/v1/messages/:messageId/ack", { preHandler: requireAuth }, async (request, reply) => {
+    try {
+      const { messageId } = request.params as { messageId: string };
+      const raw =
+        request.body && typeof request.body === "object" ? request.body : { status: "delivered" };
+      const body = deliveryUpdateSchema.parse(raw);
       const result = await updateDelivery(request.auth!, messageId, body.status);
       return reply.send(result);
     } catch (err) {

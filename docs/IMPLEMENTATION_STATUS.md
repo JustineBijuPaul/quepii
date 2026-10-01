@@ -1,7 +1,7 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-01  
-**Scope focus:** Modules 01–10 (Foundation → Messaging)
+**Scope focus:** Modules 01–15 (Foundation → Snaps)
 
 ## Current architecture
 
@@ -219,14 +219,115 @@ quepii/
 | 09 | Couple Connection | PERFECT (milestone) | connections service + QR | concurrency + reuse | Low | richer state machine |
 | 10 | Messaging | NEEDS_PERFECTION | messages service + web chat | e2ee + integration | Low for text E2EE | sync/realtime/media modules |
 
+---
+
+# Module 11 — Message Synchronization
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Opaque sync cursors (`base64url` JSON); cross-conversation cursor rejected
+- `GET /v1/sync`, conversation `/messages` + `/sync`
+- Tombstones for deleted/expired messages
+- Delivery ack aliases (`/delivery`, `/ack`)
+- `device_sync_cursors` resume bookmark
+- Ordering by `(server_received_at, id)`
+
+### Remaining
+- Multi-device fan-out history authorization UX
+- Full offline queue (Module 23)
+
+### Tests
+- `sync-media-snaps.test.ts`, `sync-cursor.test.ts`
+
+---
+
+# Module 12 — Media & File Transfer
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Client encrypt → upload-session → PUT ciphertext → complete (server hash verify)
+- `MEDIA_STORAGE=local|s3`; opaque object keys
+- Download auth: owner or active partner connection
+- Size limits per kind; link message↔media
+- Web `encryptAndUploadMedia` helper
+
+### Remaining
+- Multipart/chunked resume for large video
+- S3 object GC after DB soft-delete (worker marks deleted; blob unlink for local)
+
+### Tests
+- Media sentinel + IDOR security tests
+
+---
+
+# Module 13 — Voice Notes
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- `kind=voice_note` media path + `message_type=voice_note`
+- Duration limit (180s) + size limit
+- Web MediaRecorder → encrypt → upload → E2EE envelope
+
+### Remaining
+- Pause/resume UI polish; discard temp blob hygiene hardening on mobile
+
+---
+
+# Module 14 — Stickers & Reactions
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Builtin sticker pack seed + `GET /v1/stickers/packs*`
+- Opaque `sticker_key` (no remote URLs)
+- Sticker/reaction as E2EE message types with conversation authorization
+- Web sticker buttons
+
+### Remaining
+- Reaction toggle UX / per-target-message idempotency keys convention
+- Trusted local asset map for sticker rendering
+
+---
+
+# Module 15 — Snaps
+
+**Status:** NEEDS_PERFECTION
+
+### Completed
+- Create/list/open/ack/delete APIs
+- Atomic view-once open (`FOR UPDATE`); concurrent open → one winner
+- Server expiry + worker soft-delete snap + media
+- Web snap file attach path
+
+### Remaining / documented limits
+- Screenshot prevention not guaranteed
+- Already-downloaded content cannot be remotely destroyed
+
+### Tests
+- Snap race/replay/expire/unauthorized
+
+---
+
+## Modules 11–15 status matrix
+
+| Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |
+| ------ | ---- | ------ | -------- | ----- | ------------- | -------------- |
+| 11 | Message Sync | NEEDS_PERFECTION | sync routes/cursors | security + unit | Low | multi-device offline |
+| 12 | Media/File | NEEDS_PERFECTION | media module + storage | security | Low–Med | chunked upload, S3 GC |
+| 13 | Voice Notes | NEEDS_PERFECTION | voice_note media kind + UI | via media tests | Low | mobile polish |
+| 14 | Stickers/Reactions | NEEDS_PERFECTION | sticker routes + E2EE msgs | security | Low | reaction UX |
+| 15 | Snaps | NEEDS_PERFECTION | snaps module + worker | concurrency tests | Low | screenshot honesty |
+
 ## Later modules (not in this change)
 
 | Feature | Status |
 |---------|--------|
-| Message Synchronization (11) | NOT_STARTED |
-| Media upload (12) | NOT_STARTED |
-| libsignal full Double Ratchet | BLOCKED on Gate 1 library validation |
-| Calls / Push / Snaps product APIs | NOT_STARTED |
+| libsignal full Double Ratchet | BLOCKED on Gate 1 |
+| Presence / Notifications / Calls | NOT_STARTED |
+| Full offline mode (23) | Interface only via sync/pending states |
 
 ## Open decisions
 
@@ -234,4 +335,5 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 
 ## Module docs
 
-See `docs/MODULES_06_10.md` for lifecycles, key inventory, limitations.
+- `docs/MODULES_06_10.md` — devices/crypto/E2EE/connection/messaging
+- `docs/MODULES_11_15.md` — sync/media/voice/stickers/snaps

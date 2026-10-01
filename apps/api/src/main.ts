@@ -12,6 +12,9 @@ import { userRoutes } from "./modules/users/routes.js";
 import { deviceRoutes } from "./modules/devices/routes.js";
 import { connectionRoutes } from "./modules/connections/routes.js";
 import { messageRoutes } from "./modules/messages/routes.js";
+import { mediaRoutes } from "./modules/media/routes.js";
+import { snapRoutes } from "./modules/snaps/routes.js";
+import { stickerRoutes } from "./modules/stickers/routes.js";
 import { cryptoRoutes } from "./modules/crypto/routes.js";
 import { privacyRoutes } from "./modules/privacy/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
@@ -27,7 +30,17 @@ async function bootstrap() {
       return typeof existing === "string" && existing.length > 0 ? existing : randomUUID();
     },
     trustProxy: true,
+    bodyLimit: 105 * 1024 * 1024,
   });
+
+  // Ciphertext blob uploads (never logged as JSON)
+  app.addContentTypeParser(
+    "application/octet-stream",
+    { parseAs: "buffer" },
+    (_req, body, done) => {
+      done(null, body);
+    },
+  );
 
   await app.register(helmet, {
     global: true,
@@ -66,6 +79,9 @@ async function bootstrap() {
   await app.register(deviceRoutes);
   await app.register(connectionRoutes);
   await app.register(messageRoutes);
+  await app.register(mediaRoutes);
+  await app.register(snapRoutes);
+  await app.register(stickerRoutes);
   await app.register(cryptoRoutes);
   await app.register(privacyRoutes);
   await app.register(wsRoutes);

@@ -147,6 +147,118 @@ export class QuepiiClient {
     );
   }
 
+  sync(cursor?: string) {
+    const q = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return this.request<{ items: unknown[]; next_cursor: string | null }>(`/v1/sync${q}`);
+  }
+
+  ackMessage(messageId: string, status: "delivered" | "read" = "delivered") {
+    return this.request<{ updated: boolean; status: string }>(`/v1/messages/${messageId}/ack`, {
+      method: "POST",
+      body: JSON.stringify({ status }),
+    });
+  }
+
+  createMediaUploadSession(input: {
+    kind?: string;
+    media_type?: string;
+    encrypted_size: number;
+    ciphertext_hash?: string;
+    encryption_version?: number;
+    duration_seconds?: number;
+  }) {
+    return this.request<{
+      media_id: string;
+      upload_url: string;
+      upload_mode: string;
+      expires_at: string;
+      max_encrypted_size: number;
+    }>("/v1/media/upload-session", { method: "POST", body: JSON.stringify(input) });
+  }
+
+  async uploadMediaContent(mediaId: string, ciphertext: Uint8Array, accessToken?: string) {
+    const token =
+      accessToken ??
+      (this.options.getAccessToken ? await this.options.getAccessToken() : null);
+    const res = await fetch(`${this.options.baseUrl}/v1/media/${mediaId}/content`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: ciphertext as unknown as BodyInit,
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw Object.assign(new Error(body?.error?.message ?? res.statusText), {
+        status: res.status,
+        body,
+      });
+    }
+    return body as { uploaded: boolean; encrypted_size: number; ciphertext_hash: string };
+  }
+
+  completeMediaUpload(input: {
+    media_id: string;
+    encrypted_size: number;
+    ciphertext_hash: string;
+  }) {
+    return this.request<{ media_id: string; status: string }>("/v1/media/complete", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  getMedia(mediaId: string) {
+    return this.request<{
+      media_id: string;
+      download_url: string;
+      download_mode: string;
+      ciphertext_hash: string | null;
+      encrypted_size: number;
+    }>(`/v1/media/${mediaId}`);
+  }
+
+  linkMessageMedia(message_id: string, media_id: string) {
+    return this.request<{ linked: boolean }>("/v1/media/link-message", {
+      method: "POST",
+      body: JSON.stringify({ message_id, media_id }),
+    });
+  }
+
+  listStickerPacks() {
+    return this.request<{ packs: Array<{ pack_id: string; name: string; is_builtin: boolean }> }>(
+      "/v1/stickers/packs",
+    );
+  }
+
+  getStickerPack(packId: string) {
+    return this.request<{
+      pack_id: string;
+      stickers: Array<{ sticker_id: string; sticker_key: string }>;
+    }>(`/v1/stickers/packs/${packId}`);
+  }
+
+  createSnap(input: {
+    message_id: string;
+    media_id: string;
+    conversation_id: string;
+    expires_at?: string;
+    view_once?: boolean;
+  }) {
+    return this.request<{ snap_id: string; expires_at: string }>("/v1/snaps", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  openSnap(snapId: string) {
+    return this.request<{ snap_id: string; media_id: string; opened_at: string }>(
+      `/v1/snaps/${snapId}/open`,
+      { method: "POST", body: "{}" },
+    );
+  }
+
   sendMessage(envelope: Omit<MessageEnvelope, "version" | "created_at" | "sender_device_id"> & {
     protocol_version?: number;
     idempotency_key?: string;
