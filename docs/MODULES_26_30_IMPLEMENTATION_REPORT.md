@@ -12,7 +12,7 @@ Modules 26–30 harden Quepii’s coordination layer without weakening E2EE. The
 
 **Classification:** NEEDS_PERFECTION across all five modules (production-grade for current milestone; remaining work is ops adapters, OTel, and provider wiring — not auth bypasses).
 
-**Security suite:** `pnpm --filter @quepii/api test:security` → **42/42 pass** (2026-10-01).
+**Security suite:** `pnpm --filter @quepii/api test:security` → **46/46 pass** (2026-10-01).
 
 ---
 
@@ -31,11 +31,13 @@ NEEDS_PERFECTION
 - Helmet + `Cache-Control: no-store` + request IDs
 - Sanitized error contract
 - Message idempotency via client `message_id`
-- `parseUuidParam` on resource path IDs (media, snaps, calls, devices, messages, blocks, crypto, notifications)
+- `parseUuidParam` on resource path IDs (media, snaps, calls, devices, messages, blocks, crypto, notifications, stickers)
+- CORS allowlist; production forbids `CORS_ORIGINS=*`
 
 ### Fixed
 - Malformed UUID paths previously risked Postgres 500 → now **400 VALIDATION_ERROR** without SQL leakage
 - Unauthenticated inventory test corrected to real GET routes (`/v1/sync`)
+- Documented routes absent from `API_SPEC.md` (`/v1/health/metrics`, `/v1/security/events`)
 
 ### Remaining
 - Per-endpoint rate-limit matrix tuning for production traffic shapes
@@ -49,7 +51,7 @@ NEEDS_PERFECTION
 | GET `/v1/messages` absent (404 vs 401) | P3 | Doc/test clarity only |
 
 ### Tests
-`modules-26-30.test.ts`: unauth, cache-control, mass assignment, oversized JSON, sentinel E2EE path.
+`modules-26-30.test.ts`: unauth, cache-control, mass assignment, oversized JSON, CORS, path traversal, sentinel E2EE path, security headers.
 
 ---
 
@@ -152,13 +154,14 @@ NEEDS_PERFECTION
 ### Implemented / preserved
 - Unified `apps/worker` tick architecture
 - Snap/media expiry, media GC, call miss, push drain, deletion jobs, token cleanup
-- `FOR UPDATE SKIP LOCKED` claim; stale running reclaim; max attempts dead-letter
+- Stale pending-upload cleanup (>24h, conservative)
+- `FOR UPDATE SKIP LOCKED` claim; `scheduled_at` respected; stale running reclaim; max attempts dead-letter
+- Exponential backoff + jitter on deletion retries (cap 300s)
 - Push outbox sentinel rejection
 - Structured worker logs without plaintext
 
 ### Remaining
 - Production FCM/APNs/Web Push adapters (outbox interface ready)
-- Richer exponential backoff + jitter configuration
 - Dedicated job metrics exporter
 
 ### Security findings
@@ -194,7 +197,67 @@ None open for Modules 26–30 application code.
 | Finding | Status |
 | ------- | ------ |
 | Metrics/OTel depth | Basic metrics only |
-| Docs inventory vs API_SPEC drift | Inventory doc added |
+| Docs inventory vs API_SPEC drift | Documented in `API_SECURITY.md`; sync to `API_SPEC.md` later |
+
+---
+
+## Production readiness checklist (Modules 26–30)
+
+### API
+- [x] Routes inventoried (`docs/API_SECURITY.md`)
+- [x] Protected routes authenticated
+- [x] Authorization enforced (service layer)
+- [x] IDOR tested
+- [x] Input validation (Zod + UUID paths)
+- [x] Rate limiting (global + auth)
+- [x] Request limits (`bodyLimit`)
+- [x] CORS hardened (no `*` in prod-like)
+- [x] CSRF reviewed (Bearer-only)
+- [x] Errors sanitized
+- [x] Idempotency (messages / invites / snaps)
+
+### Backend
+- [x] Secrets not hardcoded in app source
+- [x] Secrets redacted in logs
+- [x] Parameterized DB access
+- [ ] Redis AUTH/TLS in deploy (ops — Module 34)
+- [x] SSRF: link-preview local_only
+- [x] No command execution
+- [x] Ciphertext file handling
+- [x] WebSocket security verified
+- [x] No admin HTTP routes
+
+### Storage
+- [ ] Bucket public-access verify in IaC (ops)
+- [x] Ciphertext-only media path
+- [x] Signed/authorized object access
+- [x] Object authorization enforced
+- [x] Temp/local ciphertext controlled
+- [x] Redis TTLs for presence/typing
+- [x] Deletion lifecycle documented
+- [x] Storage attack tests passing
+
+### Observability
+- [x] Structured logging + redaction
+- [x] Correlation IDs
+- [x] Security events
+- [x] Audit trail (critical actions)
+- [x] Privacy-safe metrics
+- [ ] Full distributed tracing (follow-up)
+- [ ] Centralized alerts (ops)
+- [x] No plaintext in metrics/outbox tests
+
+### Jobs
+- [x] Queue architecture documented
+- [x] Idempotency
+- [x] Retry + backoff/jitter
+- [x] Dead-letter (max attempts)
+- [x] Stale running reclaim
+- [x] Concurrent claim (SKIP LOCKED)
+- [x] Cleanup jobs (snaps/media/pending/tokens)
+- [x] Snap expiration
+- [x] Notification outbox drain
+- [x] Outbox plaintext tests
 
 ---
 
@@ -207,10 +270,10 @@ pnpm --filter @quepii/api test:security
 
 ### Result (2026-10-01)
 ```text
-ℹ tests 42
-ℹ pass 42
+ℹ tests 46
+ℹ pass 46
 ℹ fail 0
-duration_ms ~7238
+duration_ms ~7110
 ```
 
 ### Modules 26–30 file only
@@ -218,8 +281,8 @@ duration_ms ~7238
 cd apps/api && node --import tsx --test tests/security/modules-26-30.test.ts
 ```
 ```text
-ℹ tests 8
-ℹ pass 8
+ℹ tests 12
+ℹ pass 12
 ℹ fail 0
 ```
 

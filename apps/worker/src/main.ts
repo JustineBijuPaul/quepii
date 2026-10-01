@@ -51,6 +51,22 @@ async function expireSnaps() {
   }
 }
 
+/**
+ * Conservative orphan cleanup: abandoned pending uploads (never completed).
+ * Does not delete merely because a lookup failed — only age + pending status.
+ */
+async function cleanupStalePendingUploads() {
+  const result = await pool.query(
+    `UPDATE media_objects
+     SET upload_status = 'failed', deleted_at = COALESCE(deleted_at, now())
+     WHERE deleted_at IS NULL
+       AND upload_status = 'pending'
+       AND created_at < now() - interval '24 hours'
+     RETURNING id`,
+  );
+  if (result.rowCount) log("stale_pending_uploads", { marked: result.rowCount });
+}
+
 /** Physically delete soft-deleted media blobs (idempotent). */
 async function garbageCollectDeletedMedia() {
   const rows = await pool.query(
@@ -124,7 +140,7 @@ async function claimDeletionJob() {
        started_at = now(), attempts = attempts + 1
      WHERE id = (
        SELECT id FROM deletion_jobs
-       WHERE status = 'pending'
+       WHERE (status = 'pending' AND scheduled_at <= now())
           OR (status = 'running' AND started_at < now() - make_interval(mins => $1))
        ORDER BY scheduled_at ASC
        FOR UPDATE SKIP LOCKED
@@ -208,12 +224,15 @@ async function processDeletionJobs() {
       );
       log("deletion_completed", { id: job.id });
     } catch (err) {
+      // Exponential backoff with jitter (bounded); never embed secrets in error.
+      const backoffSec = Math.min(300, 2 ** Math.min(job.attempts, 8) + Math.floor(Math.random() * 10));
       await pool.query(
-        `UPDATE deletion_jobs SET status = 'pending', error = $2, scheduled_at = now() + interval '30 seconds'
+        `UPDATE deletion_jobs SET status = 'pending', error = $2,
+           scheduled_at = now() + make_interval(secs => $3)
          WHERE id = $1`,
-        [job.id, String(err).slice(0, 500)],
+        [job.id, String(err).slice(0, 500), backoffSec],
       );
-      log("deletion_retry", { id: job.id, attempts: job.attempts });
+      log("deletion_retry", { id: job.id, attempts: job.attempts, backoff_sec: backoffSec });
     }
   }
 }
@@ -230,6 +249,7 @@ async function cleanupRevokedDeviceTokens() {
 
 async function tick() {
   await expireSnaps();
+  await cleanupStalePendingUploads();
   await garbageCollectDeletedMedia();
   await expireStaleCalls();
   await processPushOutbox();

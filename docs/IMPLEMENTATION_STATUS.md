@@ -405,7 +405,7 @@ See `docs/MODULES_21_25.md`.
 
 ### Test evidence
 ```text
-pnpm --filter @quepii/api test:security  →  42/42 pass
+pnpm --filter @quepii/api test:security  →  46/46 pass
 ```
 
 ## Later modules (not in this change)

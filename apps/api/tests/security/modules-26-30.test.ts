@@ -263,3 +263,40 @@ test("module27: SQL injection in path does not leak", async () => {
   assert.equal(text.toLowerCase().includes("syntax error"), false);
   assert.equal(text.toLowerCase().includes("postgres"), false);
 });
+
+test("module26: CORS does not reflect arbitrary Origin as *", async () => {
+  const res = await fetch(`${BASE}/v1/health`, {
+    headers: { Origin: "https://evil.example" },
+  });
+  const acao = res.headers.get("access-control-allow-origin");
+  assert.notEqual(acao, "*");
+  // Either omitted or an allowlisted origin — never echo evil
+  if (acao) assert.notEqual(acao, "https://evil.example");
+});
+
+test("module26/27: path traversal media id rejected", async () => {
+  const suffix = randomUUID().slice(0, 8);
+  const user = await registerAndLogin(`m26_trav_${suffix}@example.com`);
+  const { res, text } = await api(`/v1/media/${encodeURIComponent("../../etc/passwd")}`, {}, user.token);
+  assert.ok([400, 404].includes(res.status));
+  assert.equal(text.includes("/etc/passwd"), false);
+});
+
+test("module29: security headers present on API", async () => {
+  const res = await fetch(`${BASE}/v1/me`);
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+  assert.match(res.headers.get("cache-control") ?? "", /no-store/i);
+  assert.ok(res.headers.get("x-request-id"));
+});
+
+test("module30: push outbox items never contain private sentinel keys", async () => {
+  const redis = new Redis(process.env.REDIS_URL ?? "redis://127.0.0.1:6379");
+  const depth = await redis.llen("push:outbox");
+  const sample = depth > 0 ? await redis.lrange("push:outbox", 0, Math.min(depth, 20) - 1) : [];
+  await redis.quit();
+  for (const item of sample) {
+    assert.equal(item.includes("QUEPII_PRIVATE_BOUNDARY_26_30_SENTINEL_12345"), false);
+    assert.equal(item.includes("password"), false);
+    assert.equal(/Bearer\s+[A-Za-z0-9._-]+/.test(item), false);
+  }
+});

@@ -129,7 +129,17 @@ IDOR expectation: `403` / `404` / safe equivalent. Cross-user media, devices, sn
 | POST | `/v1/reports` | Yes + partner |
 | GET | `/v1/ws` | Yes (WS first-message / protocol) |
 
-No admin or undocumented debug APIs are registered in `apps/api/src/main.ts`.
+No admin, webhook, or debug APIs are registered in `apps/api/src/main.ts`.
+
+### Routes present in code but not yet named in `API_SPEC.md`
+
+| Method | Path | Notes |
+| ------ | ---- | ----- |
+| GET | `/v1/health/metrics` | Privacy-safe process metrics (Module 29) |
+| GET | `/v1/security/events` | Owner-scoped security event list (Module 29) |
+| GET | `/ready`, `/v1/ready` | Readiness (DB + Redis) |
+
+Document these in `API_SPEC.md` when the next API-spec sync pass runs; behavior is intentional and authenticated/public as listed above.
 
 ## Mass assignment
 

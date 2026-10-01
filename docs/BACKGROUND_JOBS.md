@@ -32,6 +32,7 @@ Single worker loop — no second queue system. Jobs operate on **IDs and ciphert
 | Call miss | Ringing > 60s | Status transition to `missed` |
 | Push drain | Redis list | Drop malformed / sentinel; acknowledge |
 | Account deletion | `deletion_jobs` | SKIP LOCKED claim; max attempts → failed |
+| Stale pending uploads | `pending` > 24h | Soft-fail then GC (conservative) |
 | Push token cleanup | Revoked devices | Set `revoked_at` |
 
 ## Deletion job states
@@ -47,7 +48,8 @@ Stale `running` jobs older than 10 minutes are reclaimable. Concurrent workers u
 ## Retry policy
 
 - Max attempts: 5
-- Backoff: fixed 30s reschedule on transient failure
+- Backoff: exponential (`2^attempts` seconds) + jitter (0–9s), capped at 300s
+- Pending jobs only claimed when `scheduled_at <= now()`
 - Permanent / max attempts → `failed` with truncated error string (no secrets)
 
 ## Push outbox security

@@ -3,6 +3,7 @@ import { AppError, ErrorCodes } from "@quepii/shared";
 import { requireAuth } from "../../middleware/auth.js";
 import { pool } from "../../infrastructure/db.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 
 /**
  * Builtin sticker catalog — opaque sticker_key references only.
@@ -30,7 +31,7 @@ export async function stickerRoutes(app: FastifyInstance) {
 
   app.get("/v1/stickers/packs/:packId", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { packId } = request.params as { packId: string };
+      const packId = parseUuidParam((request.params as { packId: string }).packId, "packId");
       const pack = await pool.query(
         `SELECT id, name, is_builtin, created_at FROM sticker_packs WHERE id = $1`,
         [packId],
