@@ -1,0 +1,119 @@
+# Quepii — Documentation Index
+
+**Title:** Documentation index  
+**Purpose:** Navigate architecture, security, operations, and product docs that match the repository.  
+**Scope:** All normative and implementation docs under `docs/` and root specs.  
+**Last reviewed:** 2026-10-01  
+**Source of truth:** this file + linked documents  
+**Implementation status:** Living index — update when docs are added  
+**Known limitations:** Some OCI/IaC details remain UNKNOWN pending committed Terraform.
+
+---
+
+## Architecture
+
+| Document | Notes |
+| -------- | ----- |
+| [ARCHITECTURE.md](./ARCHITECTURE.md) | System overview |
+| [PRODUCT_SPEC.md](./PRODUCT_SPEC.md) | Product invariants (couples-only) |
+| [DATABASE_SPEC.md](./DATABASE_SPEC.md) | Schema & constraints |
+| [REALTIME_ARCHITECTURE.md](./REALTIME_ARCHITECTURE.md) | WebSocket / presence |
+| [CALLING_ARCHITECTURE.md](./CALLING_ARCHITECTURE.md) | WebRTC signaling |
+| [PRESENCE_ARCHITECTURE.md](./PRESENCE_ARCHITECTURE.md) | Presence / typing |
+| [LOCAL_STORAGE_ARCHITECTURE.md](./LOCAL_STORAGE_ARCHITECTURE.md) | Client storage |
+
+## Development
+
+| Document | Notes |
+| -------- | ----- |
+| [../README.md](../README.md) | Onboarding, commands |
+| [DEVELOPMENT.md](./DEVELOPMENT.md) | Local workflow |
+| [OPEN_DECISIONS.md](./OPEN_DECISIONS.md) | Unresolved product/tech decisions |
+| [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) | Module status matrix |
+
+## API
+
+| Document | Notes |
+| -------- | ----- |
+| [API_SPEC.md](./API_SPEC.md) | Normative API |
+| [API_SECURITY.md](./API_SECURITY.md) | Authz, RL, headers |
+
+## Database
+
+| Document | Notes |
+| -------- | ----- |
+| [DATABASE_SPEC.md](./DATABASE_SPEC.md) | Schema |
+| `database/migrations/` | Applied migrations (incl. `004_modules_36_admin`) |
+
+## Cryptography
+
+| Document | Notes |
+| -------- | ----- |
+| [CRYPTOGRAPHY_SPEC.md](./CRYPTOGRAPHY_SPEC.md) | Identity / sessions / seals |
+| [DEVICE_MODEL.md](./DEVICE_MODEL.md) | Device keys & revocation |
+
+## Security
+
+| Document | Notes |
+| -------- | ----- |
+| [SECURITY_MODEL.md](./SECURITY_MODEL.md) | Trust boundaries |
+| [THREAT_MODEL.md](./THREAT_MODEL.md) | Threats |
+| [THREAT_IMPLEMENTATION_MATRIX.md](./THREAT_IMPLEMENTATION_MATRIX.md) | Threat ↔ mitigation |
+| [SECURITY_IMPLEMENTATION_MATRIX.md](./SECURITY_IMPLEMENTATION_MATRIX.md) | Control inventory |
+| [BACKEND_SECURITY.md](./BACKEND_SECURITY.md) | Server hardening |
+| [STORAGE_SECURITY.md](./STORAGE_SECURITY.md) | Object storage |
+| [WEB_SECURITY.md](./WEB_SECURITY.md) | Browser client |
+| [MOBILE_SECURITY.md](./MOBILE_SECURITY.md) | Mobile client |
+| [DATA_CLASSIFICATION.md](./DATA_CLASSIFICATION.md) | Data classes |
+| [PRIVACY_MODEL.md](./PRIVACY_MODEL.md) / [PRIVACY_ARCHITECTURE.md](./PRIVACY_ARCHITECTURE.md) | Privacy |
+| [SECURITY_VALIDATION_REPORT.md](./SECURITY_VALIDATION_REPORT.md) | Module 40 adversarial validation |
+
+## Web / Mobile / UX
+
+| Document | Notes |
+| -------- | ----- |
+| [UX_UI_COMPLETION.md](./UX_UI_COMPLETION.md) | Module 37 |
+| [ACCESSIBILITY.md](./ACCESSIBILITY.md) | Module 38 |
+| [ANDROID_RELEASE.md](./ANDROID_RELEASE.md) | Android release notes |
+
+## Operations / Infrastructure
+
+| Document | Notes |
+| -------- | ----- |
+| [ADMIN_OPERATIONS.md](./ADMIN_OPERATIONS.md) | Module 36 admin |
+| [DEPLOYMENT.md](./DEPLOYMENT.md) | Deploy |
+| [OCI_INFRASTRUCTURE.md](./OCI_INFRASTRUCTURE.md) | OCI |
+| [DISASTER_RECOVERY_RUNBOOK.md](./DISASTER_RECOVERY_RUNBOOK.md) | Backup/restore |
+| [OBSERVABILITY_AUDIT.md](./OBSERVABILITY_AUDIT.md) | Logs/metrics |
+| [BACKGROUND_JOBS.md](./BACKGROUND_JOBS.md) | Worker |
+| [PERFORMANCE_RELIABILITY.md](./PERFORMANCE_RELIABILITY.md) | Perf |
+
+## CI/CD / Testing
+
+| Document | Notes |
+| -------- | ----- |
+| [CI_CD_SECURITY.md](./CI_CD_SECURITY.md) | Pipeline security |
+| [TESTING.md](./TESTING.md) / [TESTING_STRATEGY.md](./TESTING_STRATEGY.md) | Test strategy |
+
+## Module reports
+
+| Document | Modules |
+| -------- | ------- |
+| [MODULES_06_10.md](./MODULES_06_10.md) | 06–10 |
+| [MODULES_11_15.md](./MODULES_11_15.md) | 11–15 |
+| [MODULES_16_20.md](./MODULES_16_20.md) | 16–20 |
+| [MODULES_21_25.md](./MODULES_21_25.md) | 21–25 |
+| [MODULES_26_30_IMPLEMENTATION_REPORT.md](./MODULES_26_30_IMPLEMENTATION_REPORT.md) | 26–30 |
+| [MODULES_31_35_IMPLEMENTATION_REPORT.md](./MODULES_31_35_IMPLEMENTATION_REPORT.md) | 31–35 |
+| [MODULES_36_40_IMPLEMENTATION_REPORT.md](./MODULES_36_40_IMPLEMENTATION_REPORT.md) | 36–40 |
+
+## Incident / Troubleshooting
+
+| Document | Notes |
+| -------- | ----- |
+| [DISASTER_RECOVERY_RUNBOOK.md](./DISASTER_RECOVERY_RUNBOOK.md) | Restore drills |
+| [ADMIN_OPERATIONS.md](./ADMIN_OPERATIONS.md) | Maintenance, suspend, revoke |
+
+## Documentation quality bar
+
+Major docs should include: title, purpose, scope, last reviewed, source of truth, implementation status, known limitations. Avoid absolute claims (“unhackable”, “100% secure”).

@@ -47,40 +47,50 @@ export default function AuthPage() {
   }
 
   return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}>
+    <main
+      id="main"
+      style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}
+    >
       <Panel title={mode === "register" ? "Create your space" : "Welcome back"}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
           <BrandMark size={36} />
           <strong style={{ fontFamily: "var(--qp-font-display)", fontSize: "1.35rem" }}>Quepii</strong>
         </div>
-        <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem" }}>
+        <form onSubmit={onSubmit} style={{ display: "grid", gap: "0.75rem" }} aria-busy={loading}>
           {mode === "register" ? (
             <TextField
-              placeholder="Display name"
+              label="Display name"
+              placeholder="Optional display name"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               autoComplete="nickname"
             />
           ) : null}
           <TextField
+            label="Email"
             type="email"
-            placeholder="Email"
+            placeholder="you@example.com"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="email"
           />
           <TextField
+            label="Password"
             type="password"
-            placeholder="Password (12+ characters)"
+            placeholder="At least 12 characters"
             required
             minLength={12}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === "register" ? "new-password" : "current-password"}
           />
-          {error ? <p style={{ color: "var(--qp-danger)", margin: 0 }}>{error}</p> : null}
-          <Button type="submit" disabled={loading}>
+          {error ? (
+            <p role="alert" style={{ color: "var(--qp-danger)", margin: 0 }}>
+              {error}
+            </p>
+          ) : null}
+          <Button type="submit" disabled={loading} aria-disabled={loading}>
             {loading ? "Working…" : mode === "register" ? "Create account" : "Sign in"}
           </Button>
         </form>

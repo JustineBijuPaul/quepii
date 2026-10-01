@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS feature_flags CASCADE;
+DROP TABLE IF EXISTS system_settings CASCADE;
+DROP TABLE IF EXISTS admin_sessions CASCADE;
+DROP TABLE IF EXISTS admin_accounts CASCADE;

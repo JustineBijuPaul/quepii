@@ -48,23 +48,40 @@ export function Button({
   );
 }
 
-export function TextField(props: InputHTMLAttributes<HTMLInputElement>) {
+export function TextField({
+  label,
+  id,
+  ...props
+}: InputHTMLAttributes<HTMLInputElement> & { label?: string }) {
+  const inputId = id ?? (label ? `qp-${label.replace(/\s+/g, "-").toLowerCase()}` : undefined);
   return (
-    <input
-      {...props}
+    <label
       style={{
-        width: "100%",
-        borderRadius: varRadius(),
-        border: "1px solid rgba(255,255,255,0.12)",
-        background: "rgba(255,255,255,0.04)",
-        color: "var(--qp-ink)",
-        padding: "0.85rem 1rem",
-        fontSize: "1rem",
-        fontFamily: "var(--qp-font-body)",
-        outline: "none",
-        ...((props.style as object) ?? {}),
+        display: "grid",
+        gap: "0.35rem",
+        fontSize: "0.9rem",
+        color: "var(--qp-ink-muted)",
       }}
-    />
+    >
+      {label ? <span>{label}</span> : null}
+      <input
+        id={inputId}
+        {...props}
+        style={{
+          width: "100%",
+          borderRadius: varRadius(),
+          border: "1px solid rgba(255,255,255,0.12)",
+          background: "rgba(255,255,255,0.04)",
+          color: "var(--qp-ink)",
+          padding: "0.85rem 1rem",
+          fontSize: "1rem",
+          fontFamily: "var(--qp-font-body)",
+          outline: "none",
+          minHeight: "44px",
+          ...((props.style as object) ?? {}),
+        }}
+      />
+    </label>
   );
 }
 

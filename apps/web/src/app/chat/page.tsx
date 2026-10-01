@@ -366,17 +366,26 @@ export default function ChatPage() {
 
   return (
     <PrivacyShield>
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}>
+    <main
+      id="main"
+      style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}
+    >
       <Panel title={`Chat with ${partnerName}`}>
         <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
           Messages are encrypted on this device before upload. The server only sees ciphertext.
         </p>
-        <p style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
+        <p
+          aria-live="polite"
+          style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}
+        >
           Presence: {presence}
-          {typing ? " · typing…" : ""}
+          {typing ? " · partner is typing" : ""}
           {callStatus ? ` · ${callStatus}` : ""}
         </p>
         <div
+          role="log"
+          aria-label="Message history"
+          aria-relevant="additions"
           style={{
             margin: "1rem 0",
             maxHeight: 280,
@@ -389,8 +398,9 @@ export default function ChatPage() {
             <p style={{ color: "var(--qp-ink-muted)" }}>No messages yet.</p>
           ) : (
             messages.map((m) => (
-              <div
+              <article
                 key={m.message_id}
+                aria-label={`Message at ${m.created_at}`}
                 style={{
                   padding: "0.65rem 0.8rem",
                   borderRadius: 12,
@@ -400,23 +410,26 @@ export default function ChatPage() {
                 }}
               >
                 <div style={{ color: "var(--qp-ink-muted)", fontSize: "0.75rem" }}>
-                  {m.created_at}
+                  <time dateTime={m.created_at}>{m.created_at}</time>
                 </div>
                 {m.plaintext ? (
                   <SafeLinkCard text={m.plaintext} />
                 ) : m.decrypt_error ? (
-                  <div style={{ color: "var(--qp-danger)" }}>Unable to decrypt securely</div>
+                  <div style={{ color: "var(--qp-danger)" }} role="alert">
+                    Unable to decrypt securely
+                  </div>
                 ) : (
                   <div style={{ color: "var(--qp-ink-muted)" }}>
-                    ciphertext: {m.ciphertext.slice(0, 48)}…
+                    Encrypted message (ciphertext preview): {m.ciphertext.slice(0, 48)}…
                   </div>
                 )}
-              </div>
+              </article>
             ))
           )}
         </div>
-        <form onSubmit={send} style={{ display: "grid", gap: "0.75rem" }}>
+        <form onSubmit={send} style={{ display: "grid", gap: "0.75rem" }} aria-label="Compose message">
           <TextField
+            label="Message"
             placeholder="Write something private"
             value={text}
             onChange={(e) => {

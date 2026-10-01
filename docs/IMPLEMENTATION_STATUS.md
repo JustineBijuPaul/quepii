@@ -1,7 +1,7 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-01  
-**Scope focus:** Modules 01–35 (Foundation → Backup & DR)
+**Scope focus:** Modules 01–40 (Foundation → Security Validation)
 
 ## Current architecture
 
@@ -405,14 +405,14 @@ See `docs/MODULES_21_25.md`.
 
 ### Test evidence
 ```text
-pnpm --filter @quepii/api test:security  →  50/50 pass
+pnpm --filter @quepii/api test:security  →  59/59 pass (includes Modules 36–40)
 ```
 
 ## Modules 31–35 (Testing / Perf / CI / Infra / DR)
 
 | Module | Area | Status | Evidence | Tests | Findings | Remaining Work |
 | ------ | ---- | ------ | -------- | ----- | -------- | -------------- |
-| 31 | Testing & Quality | NEEDS_PERFECTION | `docs/TESTING_STRATEGY.md`; worker job-policy tests; sentinel 31–35 | security 50/50; worker 3/3 | Mobile/web E2E gaps | Playwright/Detox |
+| 31 | Testing & Quality | NEEDS_PERFECTION | `docs/TESTING_STRATEGY.md`; worker job-policy tests; sentinel 31–35 | security 59/59; worker 3/3 | Mobile/web E2E gaps | Playwright/Detox |
 | 32 | Performance & Reliability | PARTIAL | `scripts/perf/baseline.mjs`; measured P50/P95 | sync limit + ready tests | WS/load UNKNOWN at scale | Auth journey load |
 | 33 | CI/CD & Supply Chain | NEEDS_PERFECTION | hardened `ci.yml`; gitleaks; Dependabot; Fastify 5.12.2; Docker build OK | CI gates | Audit CVEs remaining; Trivy absent | Triage audit; SHA-pin actions |
 | 34 | Infrastructure & OCI | PARTIAL | `docs/OCI_INFRASTRUCTURE.md`; prod compose example; non-root images | container inspect | Terraform empty; OCI NSG UNKNOWN | Commit/apply IaC |
@@ -420,7 +420,27 @@ pnpm --filter @quepii/api test:security  →  50/50 pass
 
 See `docs/MODULES_31_35_IMPLEMENTATION_REPORT.md`.
 
-## Later modules (not in this change)
+## Modules 36–40 (Admin / UX / A11y / Docs / Security Validation)
+
+| Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |
+| ------ | ---- | ------ | -------- | ----- | ------------- | -------------- |
+| 36 | Admin RBAC & ops | NEEDS_PERFECTION | `modules/admin/*`, migration `004`, `docs/ADMIN_OPERATIONS.md` | modules-36-40 | Low–Med (no MFA yet) | WebAuthn/TOTP; admin UI |
+| 36 | Step-up / audit / maintenance | NEEDS_PERFECTION | step-up perms; `maintenanceGate`; audit_events | modules-36-40 | Low | actor_admin_id column |
+| 37 | UX/UI completion | NEEDS_PERFECTION | web auth/connect/chat/settings; `docs/UX_UI_COMPLETION.md` | manual | Low | Media/call polish; E2E |
+| 38 | Accessibility | NEEDS_PERFECTION | skip link, labels, chat log, reduced motion; `docs/ACCESSIBILITY.md` | manual/code | Low | axe CI; SR matrix |
+| 39 | Documentation | NEEDS_PERFECTION | `docs/DOCUMENTATION_INDEX.md` + module docs | n/a | n/a | Keep in sync |
+| 40 | Security validation | NEEDS_PERFECTION | `docs/SECURITY_VALIDATION_REPORT.md`; sentinel 36–40 | modules-36-40 + prior | Low (code); Med (ops) | Ext. pen-test; OCI evidence |
+
+See `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`.
+
+### Completed in this pass
+- Separate `admin_accounts` / admin JWT audience `quepii-admin`
+- RBAC + password step-up for privileged mutations
+- Account suspend/restore, device revoke, ops dashboard, feature flags, maintenance mode
+- Chat/auth a11y semantics; documentation index + validation report
+- Security regression tests for admin IDOR/RBAC/step-up/E2EE sentinel
+
+## Later / blocked
 
 | Feature | Status |
 |---------|--------|
@@ -429,7 +449,7 @@ See `docs/MODULES_31_35_IMPLEMENTATION_REPORT.md`.
 | Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
 | HttpOnly cookie session migration | Documented follow-up |
 | Certificate pinning with rotation | Deferred (ops) |
-| Modules 36–42 (Admin/UX/A11y/Final) | Out of scope for 31–35 |
+| Admin WebAuthn / TOTP MFA | IMPLEMENT (flag present, enforcement incomplete) |
 
 ## Open decisions
 
@@ -453,6 +473,12 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/STORAGE_SECURITY.md`
 - `docs/OBSERVABILITY_AUDIT.md`
 - `docs/BACKGROUND_JOBS.md`
+- `docs/ADMIN_OPERATIONS.md`
+- `docs/UX_UI_COMPLETION.md`
+- `docs/ACCESSIBILITY.md`
+- `docs/DOCUMENTATION_INDEX.md`
+- `docs/SECURITY_VALIDATION_REPORT.md`
+- `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`
 - `docs/SOCIAL_LINK_SECURITY.md`
 - `docs/PRESENCE_ARCHITECTURE.md`
 - `docs/NOTIFICATION_SECURITY.md`

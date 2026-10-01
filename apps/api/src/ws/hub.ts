@@ -146,6 +146,16 @@ class RealtimeHub {
     this.publish({ kind: "revoke", userId, deviceId });
   }
 
+  /** Close all local sockets for a user (e.g. account suspend). */
+  revokeUser(userId: string) {
+    for (const client of [...this.clients.values()]) {
+      if (client.userId === userId) {
+        this.revokeDeviceLocal(userId, client.deviceId);
+        this.publish({ kind: "revoke", userId, deviceId: client.deviceId });
+      }
+    }
+  }
+
   publishToUserDevices(deviceId: string, event: unknown) {
     let userId: string | null = null;
     for (const client of this.clients.values()) {

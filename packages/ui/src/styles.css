@@ -31,3 +31,35 @@ body {
     radial-gradient(900px 500px at 100% 0%, #2a2438 0%, transparent 50%),
     linear-gradient(180deg, var(--qp-bg-0), #121820 60%, #0c1014);
 }
+
+:focus-visible {
+  outline: 2px solid var(--qp-accent);
+  outline-offset: 2px;
+}
+
+.qp-skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 1000;
+  padding: 0.75rem 1rem;
+  background: var(--qp-accent);
+  color: #06140d;
+  font-weight: 650;
+  border-radius: 0 0 8px 0;
+}
+
+.qp-skip-link:focus {
+  left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -24,10 +24,12 @@ import { privacyRoutes } from "./modules/privacy/routes.js";
 import { blockRoutes } from "./modules/blocks/routes.js";
 import { reportRoutes } from "./modules/reports/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
+import { adminRoutes } from "./modules/admin/routes.js";
 import { wsRoutes } from "./ws/routes.js";
 import { hub } from "./ws/hub.js";
 import { AppError } from "@quepii/shared";
 import { sendError } from "./shared/errors.js";
+import { maintenanceGate } from "./middleware/maintenance.js";
 
 async function bootstrap() {
   const app = Fastify({
@@ -87,6 +89,8 @@ async function bootstrap() {
 
   await app.register(websocket);
 
+  app.addHook("preHandler", maintenanceGate);
+
   app.addHook("onSend", async (request, reply, payload) => {
     reply.header("X-Request-ID", request.id);
     reply.header("X-Content-Type-Options", "nosniff");
@@ -106,6 +110,7 @@ async function bootstrap() {
   });
 
   await app.register(healthRoutes);
+  await app.register(adminRoutes);
   await app.register(authRoutes);
   await app.register(userRoutes);
   await app.register(deviceRoutes);
