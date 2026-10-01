@@ -1,7 +1,8 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-01  
-**Scope focus:** Modules 01–40 (Foundation → Security Validation)
+**Scope focus:** Modules 01–42 (Foundation → Final Audit)  
+**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`
 
 ## Current architecture
 
@@ -405,14 +406,14 @@ See `docs/MODULES_21_25.md`.
 
 ### Test evidence
 ```text
-pnpm --filter @quepii/api test:security  →  59/59 pass (includes Modules 36–40)
+pnpm --filter @quepii/api test:security  →  64/64 pass (includes Modules 36–42)
 ```
 
 ## Modules 31–35 (Testing / Perf / CI / Infra / DR)
 
 | Module | Area | Status | Evidence | Tests | Findings | Remaining Work |
 | ------ | ---- | ------ | -------- | ----- | -------- | -------------- |
-| 31 | Testing & Quality | NEEDS_PERFECTION | `docs/TESTING_STRATEGY.md`; worker job-policy tests; sentinel 31–35 | security 59/59; worker 3/3 | Mobile/web E2E gaps | Playwright/Detox |
+| 31 | Testing & Quality | NEEDS_PERFECTION | `docs/TESTING_STRATEGY.md`; worker job-policy tests; sentinel 31–42 | security 64/64; worker 3/3 | Mobile/web E2E gaps | Playwright/Detox |
 | 32 | Performance & Reliability | PARTIAL | `scripts/perf/baseline.mjs`; measured P50/P95 | sync limit + ready tests | WS/load UNKNOWN at scale | Auth journey load |
 | 33 | CI/CD & Supply Chain | NEEDS_PERFECTION | hardened `ci.yml`; gitleaks; Dependabot; Fastify 5.12.2; Docker build OK | CI gates | Audit CVEs remaining; Trivy absent | Triage audit; SHA-pin actions |
 | 34 | Infrastructure & OCI | PARTIAL | `docs/OCI_INFRASTRUCTURE.md`; prod compose example; non-root images | container inspect | Terraform empty; OCI NSG UNKNOWN | Commit/apply IaC |
@@ -440,6 +441,22 @@ See `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`.
 - Chat/auth a11y semantics; documentation index + validation report
 - Security regression tests for admin IDOR/RBAC/step-up/E2EE sentinel
 
+## Modules 41–42 (Production Readiness / Final Audit)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 41 | Production readiness | NEEDS_PERFECTION | env inventory, IR, go-live checklist, smoke | smoke + restore RESTORE_OK | OCI/Vault/alerts |
+| 42 | Final audit | NEEDS_PERFECTION | `FINAL_AUDIT_REPORT.md` 01–42 matrix | security 64/64 + sentinel 42 | Ext. pen-test; live OCI |
+
+See `docs/MODULES_41_42_IMPLEMENTATION_REPORT.md`.
+
+### Test evidence (final)
+```text
+pnpm --filter @quepii/api test:security  →  64/64 pass
+pnpm smoke / smoke:full                  →  SMOKE_OK
+pnpm backup:restore-verify               →  RESTORE_OK (1s local)
+```
+
 ## Later / blocked
 
 | Feature | Status |
@@ -450,6 +467,7 @@ See `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`.
 | HttpOnly cookie session migration | Documented follow-up |
 | Certificate pinning with rotation | Deferred (ops) |
 | Admin WebAuthn / TOTP MFA | IMPLEMENT (flag present, enforcement incomplete) |
+| OCI Terraform / live NSG evidence | BLOCKED / NOT VERIFIED |
 
 ## Open decisions
 
@@ -479,6 +497,11 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/DOCUMENTATION_INDEX.md`
 - `docs/SECURITY_VALIDATION_REPORT.md`
 - `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`
+- `docs/MODULES_41_42_IMPLEMENTATION_REPORT.md`
+- `docs/FINAL_AUDIT_REPORT.md`
+- `docs/PRODUCTION_ENV_INVENTORY.md`
+- `docs/INCIDENT_RESPONSE_RUNBOOK.md`
+- `docs/RELEASE_GO_LIVE_CHECKLIST.md`
 - `docs/SOCIAL_LINK_SECURITY.md`
 - `docs/PRESENCE_ARCHITECTURE.md`
 - `docs/NOTIFICATION_SECURITY.md`

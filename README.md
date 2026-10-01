@@ -65,10 +65,13 @@ pnpm typecheck
 # with API + docker up:
 pnpm --filter @quepii/api test:integration
 pnpm --filter @quepii/api test:security
+pnpm smoke                 # health/ready
+pnpm smoke:full            # + ephemeral register (SMOKE_ALLOW_REGISTER=1)
+pnpm backup:restore-verify -- .backups/<dump>
 
 # Admin (Module 36): set ADMIN_BOOTSTRAP_EMAIL / ADMIN_BOOTSTRAP_PASSWORD (>=16 chars)
 # in .env before first API start to create the initial SUPER_ADMIN when admin_accounts is empty.
-# See docs/ADMIN_OPERATIONS.md and docs/DOCUMENTATION_INDEX.md.
+# See docs/ADMIN_OPERATIONS.md, docs/FINAL_AUDIT_REPORT.md, docs/DOCUMENTATION_INDEX.md.
 ```
 
 ## Database
