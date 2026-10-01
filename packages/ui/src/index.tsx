@@ -1,0 +1,102 @@
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+
+export function BrandMark({ size = 40 }: { size?: number }) {
+  return (
+    <div
+      aria-label="Quepii"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.28,
+        background: "linear-gradient(145deg, var(--qp-accent), #1f6f4a)",
+        boxShadow: "0 10px 30px rgba(62, 207, 142, 0.25)",
+      }}
+    />
+  );
+}
+
+export function Button({
+  children,
+  variant = "primary",
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: "primary" | "ghost" | "danger";
+}) {
+  const backgrounds = {
+    primary: "linear-gradient(180deg, var(--qp-accent), var(--qp-accent-dim))",
+    ghost: "transparent",
+    danger: "linear-gradient(180deg, #f07878, var(--qp-danger))",
+  };
+  return (
+    <button
+      {...props}
+      style={{
+        border: variant === "ghost" ? "1px solid rgba(255,255,255,0.15)" : "none",
+        background: backgrounds[variant],
+        color: variant === "ghost" ? "var(--qp-ink)" : "#06140d",
+        borderRadius: 999,
+        padding: "0.75rem 1.25rem",
+        fontWeight: 650,
+        fontFamily: "var(--qp-font-body)",
+        cursor: props.disabled ? "not-allowed" : "pointer",
+        opacity: props.disabled ? 0.6 : 1,
+        ...((props.style as object) ?? {}),
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+export function TextField(props: InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <input
+      {...props}
+      style={{
+        width: "100%",
+        borderRadius: varRadius(),
+        border: "1px solid rgba(255,255,255,0.12)",
+        background: "rgba(255,255,255,0.04)",
+        color: "var(--qp-ink)",
+        padding: "0.85rem 1rem",
+        fontSize: "1rem",
+        fontFamily: "var(--qp-font-body)",
+        outline: "none",
+        ...((props.style as object) ?? {}),
+      }}
+    />
+  );
+}
+
+export function Panel({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section
+      style={{
+        width: "min(420px, 100%)",
+        padding: "var(--qp-space-5)",
+        borderRadius: "calc(var(--qp-radius) + 4px)",
+        background: "rgba(26, 34, 44, 0.82)",
+        border: "1px solid rgba(255,255,255,0.08)",
+        backdropFilter: "blur(12px)",
+      }}
+    >
+      {title ? (
+        <h2
+          style={{
+            margin: "0 0 1rem",
+            fontFamily: "var(--qp-font-display)",
+            fontWeight: 550,
+            fontSize: "1.6rem",
+          }}
+        >
+          {title}
+        </h2>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+function varRadius() {
+  return "var(--qp-radius)" as unknown as number;
+}

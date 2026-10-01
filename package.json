@@ -1,0 +1,35 @@
+{
+  "name": "quepii",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Quepii — privacy-first, end-to-end encrypted, two-person communication platform",
+  "packageManager": "pnpm@10.26.2",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev --parallel",
+    "dev:api": "pnpm --filter @quepii/api dev",
+    "dev:web": "pnpm --filter @quepii/web dev",
+    "dev:worker": "pnpm --filter @quepii/worker dev",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:unit": "turbo run test --filter='./packages/*' --filter='./apps/api'",
+    "test:integration": "pnpm --filter @quepii/api test:integration",
+    "test:security": "pnpm --filter @quepii/api test:security",
+    "db:migrate": "pnpm --filter @quepii/api db:migrate",
+    "db:seed": "pnpm --filter @quepii/api db:seed",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "@types/node": "22.13.10",
+    "prettier": "3.5.3",
+    "turbo": "2.4.4",
+    "typescript": "5.8.2"
+  }
+}

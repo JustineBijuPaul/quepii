@@ -1,0 +1,22 @@
+{
+  "name": "@quepii/mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "dev": "echo \"Mobile scaffold ready — run: npx create-expo-app scaffolding when native toolchain is available\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test": "node -e \"process.exit(0)\"",
+    "build": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf .expo dist"
+  },
+  "dependencies": {
+    "@quepii/api-client": "workspace:*",
+    "@quepii/crypto": "workspace:*",
+    "@quepii/types": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "5.8.2"
+  }
+}

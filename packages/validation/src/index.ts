@@ -1,0 +1,141 @@
+import { z } from "zod";
+
+export const emailSchema = z.string().email().max(320);
+
+export const registerSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(12).max(128),
+  display_name: z.string().min(1).max(80).optional(),
+});
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(128),
+  device: z
+    .object({
+      device_id: z.string().uuid().optional(),
+      platform: z.enum(["android", "ios", "web"]),
+      device_name: z.string().max(120).optional(),
+      app_version: z.string().max(40).optional(),
+      os_version: z.string().max(40).optional(),
+      identity_key: z.object({
+        algorithm: z.string().min(1).max(64),
+        public_key: z.string().min(1),
+      }),
+      signed_pre_key: z
+        .object({
+          key_id: z.coerce.number().int().nonnegative(),
+          public_key: z.string().min(1),
+          signature: z.string().min(1),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
+export const refreshSchema = z.object({
+  refresh_token: z.string().min(20),
+});
+
+export const registerDeviceSchema = z.object({
+  device_id: z.string().uuid().optional(),
+  platform: z.enum(["android", "ios", "web"]),
+  device_name: z.string().max(120).optional(),
+  app_version: z.string().max(40).optional(),
+  os_version: z.string().max(40).optional(),
+  identity_key: z.object({
+    algorithm: z.string().min(1).max(64),
+    public_key: z.string().min(1),
+  }),
+  signed_pre_key: z.object({
+    key_id: z.coerce.number().int().nonnegative(),
+    public_key: z.string().min(1),
+    signature: z.string().min(1),
+  }),
+  one_time_pre_keys: z
+    .array(
+      z.object({
+        key_id: z.coerce.number().int().nonnegative(),
+        public_key: z.string().min(1),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
+
+export const updateMeSchema = z.object({
+  display_name: z.string().min(1).max(80).optional(),
+  username: z
+    .string()
+    .min(3)
+    .max(32)
+    .regex(/^[a-zA-Z0-9_]+$/)
+    .optional(),
+});
+
+export const redeemInviteSchema = z.object({
+  token: z.string().min(16).max(256),
+});
+
+export const sendMessageSchema = z.object({
+  conversation_id: z.string().uuid(),
+  message_id: z.string().uuid(),
+  recipient_device_id: z.string().uuid(),
+  message_type: z.enum([
+    "text",
+    "media",
+    "voice_note",
+    "sticker",
+    "snap",
+    "link",
+    "system",
+    "call_event",
+    "reaction",
+  ]),
+  protocol_version: z.number().int().positive().default(1),
+  ciphertext: z.string().min(1),
+  protocol_header: z.string().optional(),
+  client_created_at: z.string().datetime().optional(),
+  expires_at: z.string().datetime().optional(),
+});
+
+export const deliveryUpdateSchema = z.object({
+  status: z.enum(["delivered", "read"]),
+});
+
+export const uploadPrekeysSchema = z.object({
+  signed_pre_key: z
+    .object({
+      key_id: z.coerce.number().int().nonnegative(),
+      public_key: z.string().min(1),
+      signature: z.string().min(1),
+    })
+    .optional(),
+  one_time_pre_keys: z
+    .array(
+      z.object({
+        key_id: z.coerce.number().int().nonnegative(),
+        public_key: z.string().min(1),
+      }),
+    )
+    .max(100)
+    .optional(),
+});
+
+export const createMediaUploadSchema = z.object({
+  media_type: z.string().max(64).optional(),
+  encrypted_size: z.number().int().positive().max(100 * 1024 * 1024),
+  ciphertext_hash: z.string().optional(),
+});
+
+export const privacySettingsSchema = z.object({
+  read_receipts: z.boolean().optional(),
+  typing_indicators: z.boolean().optional(),
+  last_seen: z.boolean().optional(),
+  online_status: z.boolean().optional(),
+  media_auto_download: z.boolean().optional(),
+});
+
+export type RegisterInput = z.infer<typeof registerSchema>;
+export type LoginInput = z.infer<typeof loginSchema>;
+export type SendMessageInput = z.infer<typeof sendMessageSchema>;

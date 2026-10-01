@@ -1,0 +1,91 @@
+import Fastify from "fastify";
+import cors from "@fastify/cors";
+import helmet from "@fastify/helmet";
+import rateLimit from "@fastify/rate-limit";
+import websocket from "@fastify/websocket";
+import { randomUUID } from "node:crypto";
+import { env } from "./config/env.js";
+import { connectRedis } from "./infrastructure/redis.js";
+import { pool } from "./infrastructure/db.js";
+import { authRoutes } from "./modules/auth/routes.js";
+import { userRoutes } from "./modules/users/routes.js";
+import { deviceRoutes } from "./modules/devices/routes.js";
+import { connectionRoutes } from "./modules/connections/routes.js";
+import { messageRoutes } from "./modules/messages/routes.js";
+import { cryptoRoutes } from "./modules/crypto/routes.js";
+import { privacyRoutes } from "./modules/privacy/routes.js";
+import { healthRoutes } from "./modules/health/routes.js";
+import { wsRoutes } from "./ws/routes.js";
+import { AppError } from "@quepii/shared";
+import { sendError } from "./shared/errors.js";
+
+async function bootstrap() {
+  const app = Fastify({
+    logger: { level: env.LOG_LEVEL },
+    genReqId: (req) => {
+      const existing = req.headers["x-request-id"];
+      return typeof existing === "string" && existing.length > 0 ? existing : randomUUID();
+    },
+    trustProxy: true,
+  });
+
+  await app.register(helmet, {
+    global: true,
+    contentSecurityPolicy: false,
+  });
+
+  await app.register(cors, {
+    origin: env.corsOrigins,
+    credentials: true,
+  });
+
+  await app.register(rateLimit, {
+    max: env.RATE_LIMIT_MAX,
+    timeWindow: env.RATE_LIMIT_WINDOW_MS,
+  });
+
+  await app.register(websocket);
+
+  app.addHook("onSend", async (request, reply, payload) => {
+    reply.header("X-Request-ID", request.id);
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Referrer-Policy", "no-referrer");
+    return payload;
+  });
+
+  app.setErrorHandler((err, request, reply) => {
+    if (err instanceof AppError) {
+      return sendError(reply, request, err);
+    }
+    return sendError(reply, request, err);
+  });
+
+  await app.register(healthRoutes);
+  await app.register(authRoutes);
+  await app.register(userRoutes);
+  await app.register(deviceRoutes);
+  await app.register(connectionRoutes);
+  await app.register(messageRoutes);
+  await app.register(cryptoRoutes);
+  await app.register(privacyRoutes);
+  await app.register(wsRoutes);
+
+  await connectRedis();
+
+  const port = Number(process.env.PORT ?? 3001);
+  await app.listen({ port, host: "0.0.0.0" });
+  app.log.info(`Quepii API listening on :${port}`);
+
+  const shutdown = async () => {
+    await app.close();
+    await pool.end();
+    process.exit(0);
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
+bootstrap().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: quepii
+          POSTGRES_PASSWORD: quepii
+          POSTGRES_DB: quepii
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quepii -d quepii"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      APP_URL: http://localhost:3000
+      API_URL: http://localhost:3001
+      API_PUBLIC_URL: http://localhost:3001
+      DATABASE_URL: postgresql://quepii:quepii@localhost:5432/quepii
+      REDIS_URL: redis://localhost:6379
+      JWT_ACCESS_SECRET: ci-only-access-secret-do-not-use-in-prod!!
+      JWT_ISSUER: quepii
+      JWT_AUDIENCE: quepii-api
+      ACCESS_TOKEN_TTL_SECONDS: "900"
+      REFRESH_TOKEN_TTL_SECONDS: "3600"
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: quepii-media-test
+      S3_ACCESS_KEY_ID: minioadmin
+      S3_SECRET_ACCESS_KEY: minioadmin
+      S3_FORCE_PATH_STYLE: "true"
+      CORS_ORIGINS: http://localhost:3000
+      RATE_LIMIT_WINDOW_MS: "60000"
+      RATE_LIMIT_MAX: "10000"
+      INVITE_TTL_SECONDS: "600"
+      LOG_LEVEL: error
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm --filter @quepii/types build
+      - run: pnpm --filter @quepii/crypto build
+      - run: pnpm --filter @quepii/shared build
+      - run: pnpm --filter @quepii/config build
+      - run: pnpm --filter @quepii/validation build
+      - run: pnpm --filter @quepii/protocol build
+      - run: pnpm --filter @quepii/crypto test
+      - run: pnpm --filter @quepii/api typecheck
+      - run: pnpm db:migrate
+      - name: Start API
+        run: |
+          pnpm --filter @quepii/api exec tsx src/main.ts &
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            curl -sf http://localhost:3001/health && break
+            sleep 1
+          done
+        env:
+          PORT: 3001
+      - run: pnpm --filter @quepii/api test:integration
+      - run: pnpm --filter @quepii/api test:security

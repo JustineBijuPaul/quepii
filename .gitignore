@@ -1,0 +1,48 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build
+dist/
+build/
+.next/
+out/
+.turbo/
+*.tsbuildinfo
+
+# Environment / secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+!.env.development.example
+!.env.test.example
+!.env.production.example
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs / coverage
+logs/
+*.log
+coverage/
+.nyc_output/
+
+# Mobile
+apps/mobile/ios/Pods/
+apps/mobile/android/.gradle/
+apps/mobile/*.jks
+apps/mobile/*.keystore
+
+# Test artifacts
+playwright-report/
+test-results/
+
+# Misc
+tmp/
+.cache/
+*.pem
