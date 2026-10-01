@@ -1,6 +1,6 @@
 "use client";
 
-import { parseSocialLink, toSafeLinkCard } from "@quepii/shared";
+import { parseSocialLink, toSafeLinkCard } from "@quepii/shared/links";
 
 /** Renders decrypted URL text as a safe card — never injects remote HTML. */
 export function SafeLinkCard({ text }: { text: string }) {

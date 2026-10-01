@@ -19,7 +19,7 @@ import { QuepiiClient } from "@quepii/api-client";
 import * as SecureStore from "expo-secure-store";
 import { REFRESH_TOKEN_STORAGE_KEY } from "../src/lib/secure-storage";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://quepii.129.159.236.124.nip.io/api";
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://quepii.129.225.113.86.nip.io/api";
 
 export default function AuthScreen() {
   const router = useRouter();

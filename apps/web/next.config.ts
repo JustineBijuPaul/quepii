@@ -39,6 +39,7 @@ const csp = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  output: "standalone",
   transpilePackages: [
     "@quepii/ui",
     "@quepii/api-client",

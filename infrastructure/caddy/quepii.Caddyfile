@@ -1,8 +1,5 @@
-# Quepii edge site for OCI Caddy.
-# IMPORTANT: Do not reverse_proxy to MoodMango ports on a shared host.
-# Prefer a dedicated Quepii VM. On a shared host, serve APK downloads only.
-#
-# Replace HOST_IP with the Quepii instance public IP.
+# Quepii edge site for dedicated OCI VM (quepii / 129.225.113.86).
+# Replace HOST_IP if deploying elsewhere. TLS via Let's Encrypt (nip.io / sslip.io).
 
 quepii.HOST_IP.nip.io, quepii.HOST_IP.sslip.io {
 	encode gzip
@@ -14,16 +11,12 @@ quepii.HOST_IP.nip.io, quepii.HOST_IP.sslip.io {
 		header Access-Control-Allow-Origin "*"
 	}
 
-	# When Quepii web/api are running on this same host, uncomment and set ports:
-	# handle /api/* {
-	# 	uri strip_prefix /api
-	# 	reverse_proxy 127.0.0.1:3001
-	# }
-	# handle {
-	# 	reverse_proxy 127.0.0.1:3000
-	# }
+	# Strip /api → Fastify root (/health, /v1/..., /v1/ws)
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:3001
+	}
 
 	handle {
-		respond "Quepii — download the Android APK at /downloads/quepii.apk" 200
+		reverse_proxy 127.0.0.1:3000
 	}
 }

@@ -5,7 +5,7 @@ import { Button } from "@quepii/ui";
 
 const DEFAULT_APK_URL =
   process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL ??
-  "https://quepii.129.159.236.124.nip.io/downloads/quepii.apk";
+  "https://quepii.129.225.113.86.nip.io/downloads/quepii.apk";
 
 /**
  * Public Android download — available without authentication.

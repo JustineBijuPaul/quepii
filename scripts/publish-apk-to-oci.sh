@@ -5,7 +5,7 @@
 #   scripts/publish-apk-to-oci.sh [path-to-apk]
 #
 # Env:
-#   OCI_HOST            default 129.159.236.124
+#   OCI_HOST            default 129.225.113.86 (dedicated quepii Always Free VM)
 #   OCI_USER            default ubuntu
 #   OCI_SSH_KEY_FILE    path to private key (default .ssh/ssh-key-2026-10-01.key)
 #   OCI_SSH_KEY         optional PEM contents; written to a temp key file when set
@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-HOST="${OCI_HOST:-129.159.236.124}"
+HOST="${OCI_HOST:-129.225.113.86}"
 USER_NAME="${OCI_USER:-ubuntu}"
 KEY="${OCI_SSH_KEY_FILE:-$ROOT/.ssh/ssh-key-2026-10-01.key}"
 REMOTE_PATH="${OCI_APK_REMOTE_PATH:-/var/www/quepii/downloads/quepii.apk}"

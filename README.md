@@ -90,7 +90,7 @@ pnpm apk:publish   # uploads to OCI always-latest URL
 ```
 
 **Always-latest download (no login):**  
-https://quepii.129.159.236.124.nip.io/downloads/quepii.apk
+https://quepii.129.225.113.86.nip.io/downloads/quepii.apk
 
 The web `/` and `/auth` pages show a **Download APK** button and QR code pointing at that URL.
 

@@ -16,8 +16,8 @@ permissions:
   packages: write
 
 env:
-  PUBLIC_DOWNLOAD_HOST: quepii.129.159.236.124.nip.io
-  OCI_HOST: 129.159.236.124
+  PUBLIC_DOWNLOAD_HOST: quepii.129.225.113.86.nip.io
+  OCI_HOST: 129.225.113.86
   OCI_USER: ubuntu
   OCI_APK_REMOTE_PATH: /var/www/quepii/downloads/quepii.apk
 

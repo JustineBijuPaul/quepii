@@ -3,7 +3,7 @@
 ## Always-latest download URL
 
 ```text
-https://quepii.129.159.236.124.nip.io/downloads/quepii.apk
+https://quepii.129.225.113.86.nip.io/downloads/quepii.apk
 ```
 
 Shown (with QR) on `/` and `/auth` without login.
@@ -67,6 +67,6 @@ Local `gh` tokens often lack `write:packages`; package publish is intended to ru
 
 | What | URL |
 |------|-----|
-| Always-latest APK | https://quepii.129.159.236.124.nip.io/downloads/quepii.apk |
+| Always-latest APK | https://quepii.129.225.113.86.nip.io/downloads/quepii.apk |
 | Example release | https://github.com/JustineBijuPaul/quepii/releases |
 | GitHub Package | `@justinebijupaul/quepii-android` (pointer metadata) |
