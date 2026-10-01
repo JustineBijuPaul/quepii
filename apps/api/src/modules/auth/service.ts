@@ -1,6 +1,11 @@
+import { randomInt } from "node:crypto";
 import argon2 from "argon2";
 import { AppError, ErrorCodes, newId, normalizeEmail } from "@quepii/shared";
-import type { LoginInput, RegisterInput } from "@quepii/validation";
+import type {
+  ChangePasswordInput,
+  LoginInput,
+  RegisterInput,
+} from "@quepii/validation";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { env } from "../../config/env.js";
 import {
@@ -18,6 +23,7 @@ function toPublicUser(row: {
   username: string | null;
   display_name: string | null;
   profile_media_id: string | null;
+  email_verified_at?: Date | null;
   created_at: Date;
 }) {
   return {
@@ -25,10 +31,15 @@ function toPublicUser(row: {
     username: row.username,
     display_name: row.display_name,
     profile_photo: row.profile_media_id ? { media_id: row.profile_media_id } : null,
+    email_verified: Boolean(row.email_verified_at),
     created_at: row.created_at.toISOString(),
   };
 }
 
+/**
+ * Bind or create a device for the authenticated user only.
+ * INV: a device row owned by another user must never be reused.
+ */
 async function ensureDeviceForLogin(
   userId: string,
   device: NonNullable<LoginInput["device"]>,
@@ -37,22 +48,35 @@ async function ensureDeviceForLogin(
   const deviceId = device.device_id ?? newId();
 
   const existing = await pool.query(
-    `SELECT id, status FROM devices WHERE id = $1 OR identity_public_key = $2`,
+    `SELECT id, status, user_id FROM devices WHERE id = $1 OR identity_public_key = $2`,
     [deviceId, identityPublicKey],
   );
 
-  if (existing.rows[0]?.status === "revoked") {
-    throw new AppError(ErrorCodes.DEVICE_REVOKED, "This device has been revoked.", 403);
-  }
-
   if (existing.rows[0]) {
+    if (existing.rows[0].user_id !== userId) {
+      throw new AppError(
+        ErrorCodes.FORBIDDEN,
+        "Device is already registered to another account.",
+        403,
+      );
+    }
+    if (existing.rows[0].status === "revoked") {
+      throw new AppError(ErrorCodes.DEVICE_REVOKED, "This device has been revoked.", 403);
+    }
+
     await pool.query(
       `UPDATE devices SET last_seen_at = now(), updated_at = now(),
         device_name = COALESCE($2, device_name),
         app_version = COALESCE($3, app_version),
         os_version = COALESCE($4, os_version)
-       WHERE id = $1`,
-      [existing.rows[0].id, device.device_name ?? null, device.app_version ?? null, device.os_version ?? null],
+       WHERE id = $1 AND user_id = $5`,
+      [
+        existing.rows[0].id,
+        device.device_name ?? null,
+        device.app_version ?? null,
+        device.os_version ?? null,
+        userId,
+      ],
     );
     return existing.rows[0].id as string;
   }
@@ -150,7 +174,11 @@ export async function registerUser(input: RegisterInput) {
   );
   // Enumeration resistance: identical response shape whether or not email exists.
   if (existing.rowCount) {
-    throw new AppError(ErrorCodes.CONFLICT, "Unable to create account with the provided credentials.", 409);
+    throw new AppError(
+      ErrorCodes.CONFLICT,
+      "Unable to create account with the provided credentials.",
+      409,
+    );
   }
 
   const userId = newId();
@@ -160,21 +188,12 @@ export async function registerUser(input: RegisterInput) {
     await client.query(
       `INSERT INTO users (
         id, email, email_normalized, display_name, password_hash, status, email_verified_at
-      ) VALUES ($1,$2,$3,$4,$5,'active', now())`,
+      ) VALUES ($1,$2,$3,$4,$5,'active', NULL)`,
       [userId, email, email, input.display_name ?? null, passwordHash],
     );
-    await client.query(
-      `INSERT INTO privacy_settings (user_id) VALUES ($1)`,
-      [userId],
-    );
-    await client.query(
-      `INSERT INTO notification_preferences (user_id) VALUES ($1)`,
-      [userId],
-    );
-    await client.query(
-      `INSERT INTO security_settings (user_id) VALUES ($1)`,
-      [userId],
-    );
+    await client.query(`INSERT INTO privacy_settings (user_id) VALUES ($1)`, [userId]);
+    await client.query(`INSERT INTO notification_preferences (user_id) VALUES ($1)`, [userId]);
+    await client.query(`INSERT INTO security_settings (user_id) VALUES ($1)`, [userId]);
   });
 
   await recordSecurityEvent(userId, null, "account.registered", {});
@@ -203,8 +222,20 @@ export async function loginUser(
     throw invalid;
   }
 
+  if (env.REQUIRE_EMAIL_VERIFICATION && !user.email_verified_at) {
+    throw new AppError(
+      ErrorCodes.FORBIDDEN,
+      "Email verification is required before signing in.",
+      403,
+    );
+  }
+
   if (!input.device) {
-    throw new AppError(ErrorCodes.VALIDATION_ERROR, "Device registration is required at login.", 400);
+    throw new AppError(
+      ErrorCodes.VALIDATION_ERROR,
+      "Device registration is required at login.",
+      400,
+    );
   }
 
   const deviceId = await ensureDeviceForLogin(user.id, input.device);
@@ -244,9 +275,10 @@ export async function loginUser(
 export async function refreshSession(refreshToken: string) {
   const tokenHash = hashToken(refreshToken);
   const result = await pool.query(
-    `SELECT s.*, d.status AS device_status
+    `SELECT s.*, d.status AS device_status, u.status AS user_status, u.deleted_at
      FROM sessions s
      JOIN devices d ON d.id = s.device_id
+     JOIN users u ON u.id = s.user_id
      WHERE s.refresh_token_hash = $1`,
     [tokenHash],
   );
@@ -256,6 +288,9 @@ export async function refreshSession(refreshToken: string) {
   }
   if (session.device_status === "revoked") {
     throw new AppError(ErrorCodes.DEVICE_REVOKED, "This device has been revoked.", 403);
+  }
+  if (session.user_status !== "active" || session.deleted_at) {
+    throw new AppError(ErrorCodes.FORBIDDEN, "Account is not active.", 403);
   }
 
   // Refresh token rotation + reuse detection
@@ -301,4 +336,140 @@ export async function logoutAllSessions(userId: string) {
     [userId],
   );
   await recordSecurityEvent(userId, null, "auth.logout_all", {});
+}
+
+/**
+ * Request email verification. Always returns a generic success shape to avoid enumeration.
+ * Verification codes are hashed at rest; plaintext is returned only in NODE_ENV=test.
+ */
+export async function requestEmailVerification(emailRaw: string) {
+  const email = normalizeEmail(emailRaw);
+  const user = await pool.query(
+    `SELECT id, email_verified_at FROM users
+     WHERE email_normalized = $1 AND deleted_at IS NULL AND status = 'active'`,
+    [email],
+  );
+
+  // Uniform response whether or not the account exists.
+  const generic = { sent: true as const };
+
+  if (!user.rows[0] || user.rows[0].email_verified_at) {
+    return generic;
+  }
+
+  const code = String(randomInt(100_000, 999_999));
+  const codeHash = hashToken(code);
+  const expiresAt = new Date(Date.now() + env.VERIFY_CODE_TTL_SECONDS * 1000);
+
+  await pool.query(
+    `INSERT INTO auth_verifications (
+      id, channel, destination_normalized, code_hash, purpose, expires_at
+    ) VALUES ($1,'email',$2,$3,'register',$4)`,
+    [newId(), email, codeHash, expiresAt],
+  );
+
+  await recordSecurityEvent(user.rows[0].id, null, "auth.verification_requested", {});
+
+  // Never expose codes in staging/production. Local/test may return debug_code for automated tests.
+  if (!env.isProductionLike) {
+    return { ...generic, debug_code: code };
+  }
+  return generic;
+}
+
+export async function confirmEmailVerification(emailRaw: string, code: string) {
+  const email = normalizeEmail(emailRaw);
+  const codeHash = hashToken(code);
+
+  return withTransaction(async (client) => {
+    const row = await client.query(
+      `SELECT * FROM auth_verifications
+       WHERE destination_normalized = $1 AND purpose = 'register' AND consumed_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [email],
+    );
+    const verification = row.rows[0];
+    const invalid = new AppError(
+      ErrorCodes.VALIDATION_ERROR,
+      "Verification code is invalid or expired.",
+      400,
+    );
+    if (!verification || verification.expires_at < new Date()) throw invalid;
+    if (verification.attempts >= 5) throw invalid;
+
+    await client.query(
+      `UPDATE auth_verifications SET attempts = attempts + 1 WHERE id = $1`,
+      [verification.id],
+    );
+
+    if (verification.code_hash !== codeHash) throw invalid;
+
+    await client.query(
+      `UPDATE auth_verifications SET consumed_at = now() WHERE id = $1`,
+      [verification.id],
+    );
+
+    const updated = await client.query(
+      `UPDATE users SET email_verified_at = now(), updated_at = now()
+       WHERE email_normalized = $1 AND deleted_at IS NULL AND status = 'active'
+       RETURNING id`,
+      [email],
+    );
+    if (!updated.rowCount) throw invalid;
+
+    await recordSecurityEvent(updated.rows[0].id, null, "auth.email_verified", {});
+    return { verified: true as const };
+  });
+}
+
+export async function changePassword(
+  userId: string,
+  input: ChangePasswordInput,
+  currentSessionId: string,
+) {
+  const result = await pool.query(
+    `SELECT password_hash FROM users WHERE id = $1 AND deleted_at IS NULL AND status = 'active'`,
+    [userId],
+  );
+  const user = result.rows[0];
+  if (!user?.password_hash) {
+    throw new AppError(ErrorCodes.UNAUTHORIZED, "Invalid credentials.", 401);
+  }
+
+  const ok = await argon2.verify(user.password_hash, input.current_password);
+  if (!ok) {
+    await recordSecurityEvent(userId, null, "auth.password_change_failed", {});
+    throw new AppError(ErrorCodes.UNAUTHORIZED, "Invalid credentials.", 401);
+  }
+
+  if (input.current_password === input.new_password) {
+    throw new AppError(
+      ErrorCodes.VALIDATION_ERROR,
+      "New password must be different from the current password.",
+      400,
+    );
+  }
+
+  const passwordHash = await argon2.hash(input.new_password, { type: argon2.argon2id });
+
+  await withTransaction(async (client) => {
+    await client.query(
+      `UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`,
+      [userId, passwordHash],
+    );
+    // Invalidate all sessions (including current) after password change.
+    await client.query(
+      `UPDATE sessions SET revoked_at = now()
+       WHERE user_id = $1 AND revoked_at IS NULL`,
+      [userId],
+    );
+  });
+
+  await recordSecurityEvent(userId, null, "auth.password_changed", {
+    revoked_session_id: currentSessionId,
+  });
+
+  return { password_changed: true as const, sessions_revoked: true as const };
 }

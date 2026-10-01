@@ -50,9 +50,34 @@ async function processDeletionJobs() {
        WHERE owner_user_id = $1 AND deleted_at IS NULL`,
       [job.user_id],
     );
+    // Ensure partner connection is torn down if API stage was interrupted.
+    const conn = await pool.query(
+      `SELECT active_connection_id FROM users WHERE id = $1`,
+      [job.user_id],
+    );
+    const connectionId = conn.rows[0]?.active_connection_id as string | undefined;
+    if (connectionId) {
+      await pool.query(
+        `UPDATE connections SET status = 'disconnected',
+           disconnected_at = COALESCE(disconnected_at, now()), updated_at = now()
+         WHERE id = $1 AND status = 'connected'`,
+        [connectionId],
+      );
+      await pool.query(
+        `UPDATE connection_members SET is_active = false
+         WHERE connection_id = $1 AND is_active = true`,
+        [connectionId],
+      );
+      await pool.query(
+        `UPDATE users SET active_connection_id = NULL, updated_at = now()
+         WHERE active_connection_id = $1`,
+        [connectionId],
+      );
+    }
     await pool.query(
       `UPDATE users SET status = 'deleted', deleted_at = now(), email = NULL, phone_number = NULL,
-         email_normalized = NULL, phone_normalized = NULL, username = NULL, display_name = NULL
+         email_normalized = NULL, phone_normalized = NULL, username = NULL, display_name = NULL,
+         password_hash = NULL, active_connection_id = NULL
        WHERE id = $1`,
       [job.user_id],
     );

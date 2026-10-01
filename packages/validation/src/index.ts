@@ -136,6 +136,32 @@ export const privacySettingsSchema = z.object({
   media_auto_download: z.boolean().optional(),
 });
 
+export const notificationPreferencesSchema = z.object({
+  show_preview: z.boolean().optional(),
+  push_enabled: z.boolean().optional(),
+});
+
+export const securitySettingsSchema = z.object({
+  app_lock_enabled: z.boolean().optional(),
+  biometric_unlock_enabled: z.boolean().optional(),
+  screenshot_protection: z.boolean().optional(),
+});
+
+export const requestEmailVerificationSchema = z.object({
+  email: emailSchema,
+});
+
+export const confirmEmailVerificationSchema = z.object({
+  email: emailSchema,
+  code: z.string().min(6).max(12),
+});
+
+export const changePasswordSchema = z.object({
+  current_password: z.string().min(1).max(128),
+  new_password: z.string().min(12).max(128),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;

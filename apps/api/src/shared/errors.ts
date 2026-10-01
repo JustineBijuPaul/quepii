@@ -1,19 +1,26 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { AppError, ErrorCodes } from "@quepii/shared";
 import { ZodError } from "zod";
+import { env } from "../config/env.js";
 
+/**
+ * Stable API error contract. Never expose stack traces, SQL, secrets, or
+ * crypto internals. Validation field details are omitted in production-like envs.
+ */
 export function sendError(
   reply: FastifyReply,
   request: FastifyRequest,
   err: unknown,
 ): FastifyReply {
+  const exposeDetails = !env.isProductionLike;
+
   if (err instanceof ZodError) {
     return reply.status(400).send({
       error: {
         code: ErrorCodes.VALIDATION_ERROR,
         message: "The request could not be validated.",
         requestId: request.id,
-        details: err.flatten(),
+        ...(exposeDetails ? { details: err.flatten() } : {}),
       },
     });
   }
@@ -24,12 +31,12 @@ export function sendError(
         code: err.code,
         message: err.message,
         requestId: request.id,
-        details: err.details,
+        ...(exposeDetails && err.details !== undefined ? { details: err.details } : {}),
       },
     });
   }
 
-  request.log.error({ err }, "unhandled error");
+  request.log.error({ err: { name: (err as Error)?.name, message: (err as Error)?.message } }, "unhandled error");
   return reply.status(500).send({
     error: {
       code: ErrorCodes.INTERNAL_ERROR,

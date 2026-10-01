@@ -53,7 +53,11 @@ jobs:
       CORS_ORIGINS: http://localhost:3000
       RATE_LIMIT_WINDOW_MS: "60000"
       RATE_LIMIT_MAX: "10000"
+      AUTH_RATE_LIMIT_WINDOW_MS: "60000"
+      AUTH_RATE_LIMIT_MAX: "10000"
       INVITE_TTL_SECONDS: "600"
+      VERIFY_CODE_TTL_SECONDS: "600"
+      REQUIRE_EMAIL_VERIFICATION: "false"
       LOG_LEVEL: error
 
     steps:

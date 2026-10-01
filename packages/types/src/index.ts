@@ -44,6 +44,7 @@ export interface UserPublic {
   username: string | null;
   display_name: string | null;
   profile_photo: { media_id: string } | null;
+  email_verified?: boolean;
   created_at: string;
 }
 
@@ -116,4 +117,10 @@ export interface PrivacySettings {
 export interface NotificationPreferences {
   show_preview: boolean;
   push_enabled: boolean;
+}
+
+export interface SecuritySettings {
+  app_lock_enabled: boolean;
+  biometric_unlock_enabled: boolean;
+  screenshot_protection: boolean;
 }

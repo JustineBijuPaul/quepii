@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z.enum(["development", "test", "staging", "production"]).default("development"),
   APP_NAME: z.string().default("quepii"),
   APP_URL: z.string().url(),
   API_URL: z.string().url(),
@@ -25,7 +25,16 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().min(1),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
+  /** Stricter bucket for auth-sensitive endpoints (login/register/refresh/verify). */
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
   INVITE_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+  VERIFY_CODE_TTL_SECONDS: z.coerce.number().int().positive().default(600),
+  /**
+   * When true, login requires email_verified_at.
+   * Unset → enabled automatically for staging/production; false for local/test (OD-007).
+   */
+  REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false", "1", "0"]).optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   STUN_URLS: z.string().optional(),
   TURN_URLS: z.string().optional(),
@@ -33,13 +42,15 @@ const envSchema = z.object({
   TURN_CREDENTIAL: z.string().optional(),
 });
 
-export type AppConfig = z.infer<typeof envSchema> & {
+export type AppConfig = Omit<z.infer<typeof envSchema>, "REQUIRE_EMAIL_VERIFICATION"> & {
   corsOrigins: string[];
+  isProductionLike: boolean;
+  REQUIRE_EMAIL_VERIFICATION: boolean;
 };
 
 /**
- * Fail closed: missing/invalid production config must prevent startup.
- * Protects against accidental insecure deployments.
+ * Fail closed: missing/invalid security configuration must prevent startup.
+ * Never disable security when config is missing.
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = envSchema.safeParse(env);
@@ -51,17 +62,38 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const data = parsed.data;
-  if (data.NODE_ENV === "production") {
-    if (data.JWT_ACCESS_SECRET.includes("change-me") || data.JWT_ACCESS_SECRET.includes("dev-only")) {
-      throw new Error("Production JWT_ACCESS_SECRET must be a strong unique secret");
+  const isProductionLike = data.NODE_ENV === "production" || data.NODE_ENV === "staging";
+
+  if (isProductionLike) {
+    if (
+      data.JWT_ACCESS_SECRET.includes("change-me") ||
+      data.JWT_ACCESS_SECRET.includes("dev-only") ||
+      data.JWT_ACCESS_SECRET.includes("ci-only")
+    ) {
+      throw new Error("Production/staging JWT_ACCESS_SECRET must be a strong unique secret");
+    }
+    if (data.JWT_ACCESS_SECRET.length < 48) {
+      throw new Error("Production/staging JWT_ACCESS_SECRET must be at least 48 characters");
     }
     if (data.CORS_ORIGINS.includes("*")) {
-      throw new Error("Production CORS_ORIGINS must not use wildcard");
+      throw new Error("Production/staging CORS_ORIGINS must not use wildcard");
+    }
+    if (data.LOG_LEVEL === "debug" || data.LOG_LEVEL === "trace") {
+      throw new Error("Production/staging LOG_LEVEL must not be debug/trace");
     }
   }
 
+  const requireEmailVerification =
+    data.REQUIRE_EMAIL_VERIFICATION === undefined
+      ? isProductionLike
+      : data.REQUIRE_EMAIL_VERIFICATION === "true" || data.REQUIRE_EMAIL_VERIFICATION === "1";
+
   return {
     ...data,
-    corsOrigins: data.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean),
+    REQUIRE_EMAIL_VERIFICATION: requireEmailVerification,
+    corsOrigins: data.CORS_ORIGINS.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
+    isProductionLike,
   };
 }

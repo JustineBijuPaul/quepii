@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type pg from "pg";
 import { updateMeSchema } from "@quepii/validation";
 import { AppError, ErrorCodes, newId } from "@quepii/shared";
 import { requireAuth } from "../../middleware/auth.js";
@@ -7,23 +8,65 @@ import { sendError } from "../../shared/errors.js";
 import { logoutAllSessions } from "../auth/service.js";
 import { recordSecurityEvent } from "../security/events.js";
 
+function toPublicUser(user: {
+  id: string;
+  username: string | null;
+  display_name: string | null;
+  profile_media_id: string | null;
+  email_verified_at: Date | null;
+  created_at: Date;
+}) {
+  return {
+    id: user.id,
+    username: user.username,
+    display_name: user.display_name,
+    profile_photo: user.profile_media_id ? { media_id: user.profile_media_id } : null,
+    email_verified: Boolean(user.email_verified_at),
+    created_at: user.created_at.toISOString(),
+  };
+}
+
+/**
+ * Tear down active partner connection for a user being deleted.
+ * Partner's active_connection_id is cleared; connection marked disconnected.
+ */
+async function disconnectActiveConnection(client: pg.PoolClient, userId: string) {
+  const me = await client.query(
+    `SELECT active_connection_id FROM users WHERE id = $1 FOR UPDATE`,
+    [userId],
+  );
+  const connectionId = me.rows[0]?.active_connection_id as string | undefined;
+  if (!connectionId) return;
+
+  await client.query(
+    `UPDATE connections
+     SET status = 'disconnected', disconnected_at = now(), updated_at = now()
+     WHERE id = $1 AND status = 'connected'`,
+    [connectionId],
+  );
+  await client.query(
+    `UPDATE connection_members SET is_active = false
+     WHERE connection_id = $1 AND is_active = true`,
+    [connectionId],
+  );
+  await client.query(
+    `UPDATE users SET active_connection_id = NULL, updated_at = now()
+     WHERE active_connection_id = $1`,
+    [connectionId],
+  );
+}
+
 export async function userRoutes(app: FastifyInstance) {
   app.get("/v1/me", { preHandler: requireAuth }, async (request, reply) => {
     try {
       const result = await pool.query(
-        `SELECT id, username, display_name, profile_media_id, created_at
+        `SELECT id, username, display_name, profile_media_id, email_verified_at, created_at
          FROM users WHERE id = $1 AND deleted_at IS NULL`,
         [request.auth!.userId],
       );
       const user = result.rows[0];
       if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "User not found.", 404);
-      return reply.send({
-        id: user.id,
-        username: user.username,
-        display_name: user.display_name,
-        profile_photo: user.profile_media_id ? { media_id: user.profile_media_id } : null,
-        created_at: user.created_at.toISOString(),
-      });
+      return reply.send(toPublicUser(user));
     } catch (err) {
       return sendError(reply, request, err);
     }
@@ -31,37 +74,35 @@ export async function userRoutes(app: FastifyInstance) {
 
   app.patch("/v1/me", { preHandler: requireAuth }, async (request, reply) => {
     try {
+      // Explicit DTO only — mass assignment of role/status/verified is impossible.
       const body = updateMeSchema.parse(request.body);
       const result = await pool.query(
         `UPDATE users
          SET display_name = COALESCE($2, display_name),
              username = COALESCE($3, username),
              updated_at = now()
-         WHERE id = $1 AND deleted_at IS NULL
-         RETURNING id, username, display_name, profile_media_id, created_at`,
+         WHERE id = $1 AND deleted_at IS NULL AND status = 'active'
+         RETURNING id, username, display_name, profile_media_id, email_verified_at, created_at`,
         [request.auth!.userId, body.display_name ?? null, body.username ?? null],
       );
       const user = result.rows[0];
-      return reply.send({
-        id: user.id,
-        username: user.username,
-        display_name: user.display_name,
-        profile_photo: user.profile_media_id ? { media_id: user.profile_media_id } : null,
-        created_at: user.created_at.toISOString(),
-      });
+      if (!user) throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "User not found.", 404);
+      await recordSecurityEvent(request.auth!.userId, request.auth!.deviceId, "account.profile_updated", {});
+      return reply.send(toPublicUser(user));
     } catch (err) {
       return sendError(reply, request, err);
     }
   });
 
   /**
-   * Account deletion: revoke access immediately, then schedule async cleanup.
+   * Account deletion: revoke access immediately, disconnect partner, schedule async cleanup.
    * Deletion must not depend on a successful frontend response.
    */
   app.delete("/v1/me", { preHandler: requireAuth }, async (request, reply) => {
     try {
       const userId = request.auth!.userId;
       await withTransaction(async (client) => {
+        await disconnectActiveConnection(client, userId);
         await client.query(
           `UPDATE users SET status = 'pending_deletion', updated_at = now() WHERE id = $1`,
           [userId],
@@ -83,7 +124,10 @@ export async function userRoutes(app: FastifyInstance) {
       });
       await logoutAllSessions(userId);
       await recordSecurityEvent(userId, request.auth!.deviceId, "account.deletion_started", {});
-      return reply.send({ deletion_started: true });
+      return reply.send({
+        deletion_started: true,
+        note: "Access revoked immediately. Residual data cleanup proceeds asynchronously; backup retention may apply per PRIVACY_MODEL.",
+      });
     } catch (err) {
       return sendError(reply, request, err);
     }
