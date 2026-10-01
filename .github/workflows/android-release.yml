@@ -82,6 +82,8 @@ jobs:
           if-no-files-found: error
 
       - name: Publish APK to OCI (always-latest)
+        id: oci
+        continue-on-error: true
         env:
           OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
         run: |

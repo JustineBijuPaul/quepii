@@ -26,7 +26,7 @@ Outputs:
 
 ## Publish to OCI
 
-Requires `.ssh/ssh-key-2026-10-01.key` (gitignored).
+Requires `.ssh/ssh-key-2026-10-01.key` (gitignored). On filesystems that force world-writable modes (e.g. some shared mounts), copy the key to `~/.ssh/quepii_oci_rsa` with mode `600` and set `OCI_SSH_KEY_FILE` to that path.
 
 ```bash
 pnpm apk:publish

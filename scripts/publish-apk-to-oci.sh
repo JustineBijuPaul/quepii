@@ -35,7 +35,9 @@ if [[ -n "${OCI_SSH_KEY:-}" ]]; then
     KEY="${OCI_SSH_KEY}"
   elif [[ "${OCI_SSH_KEY}" == *"BEGIN"* && "${OCI_SSH_KEY}" == *"PRIVATE KEY"* ]]; then
     TMP_KEY="$(mktemp)"
-    printf '%s\n' "${OCI_SSH_KEY}" > "${TMP_KEY}"
+    # Preserve exact PEM bytes; ensure trailing newline for OpenSSH parsers.
+    printf '%s' "${OCI_SSH_KEY}" > "${TMP_KEY}"
+    [[ "$(tail -c1 "${TMP_KEY}" | wc -l)" -eq 0 ]] && printf '\n' >> "${TMP_KEY}"
     KEY="${TMP_KEY}"
   fi
 fi
@@ -46,6 +48,11 @@ if [[ ! -f "$KEY" ]]; then
   exit 1
 fi
 chmod 600 "$KEY" || true
+# Fail fast with a clear error if the secret PEM is corrupted.
+if ! ssh-keygen -y -f "$KEY" >/dev/null 2>&1; then
+  echo "SSH key is unreadable/corrupt (check OCI_SSH_KEY secret formatting)." >&2
+  exit 1
+fi
 
 if [[ ! -f "$APK" ]]; then
   echo "APK not found: $APK — run scripts/build-android-apk.sh first" >&2
@@ -58,16 +65,19 @@ if [[ "$SIZE" -lt 1000000 ]]; then
   exit 1
 fi
 
-SSH=(ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$USER_NAME@$HOST")
-SCP=(scp -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
+SSH=(ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new "$USER_NAME@$HOST")
+SCP=(scp -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new)
 
+STAGING="quepii.apk.upload"
 echo "==> Uploading ${SIZE} bytes → ${USER_NAME}@${HOST}:${REMOTE_PATH}"
-"${SCP[@]}" "$APK" "${USER_NAME}@${HOST}:/tmp/quepii.apk.upload"
+# Stage in home (not /tmp): some hosts purge /tmp between scp and the follow-up ssh.
+"${SCP[@]}" "$APK" "${USER_NAME}@${HOST}:~/${STAGING}"
 
 # Ensure Caddy site + downloads dir exist (idempotent)
 "${SSH[@]}" "set -e
+  test -f \"\$HOME/${STAGING}\"
   sudo mkdir -p /var/www/quepii/downloads
-  sudo mv /tmp/quepii.apk.upload \"$REMOTE_PATH\"
+  sudo mv \"\$HOME/${STAGING}\" \"$REMOTE_PATH\"
   sudo chown -R caddy:caddy /var/www/quepii
   sudo chmod 644 \"$REMOTE_PATH\"
 
