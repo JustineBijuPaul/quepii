@@ -22,6 +22,14 @@
     "test:security": "pnpm --filter @quepii/api test:security",
     "db:migrate": "pnpm --filter @quepii/api db:migrate",
     "db:seed": "pnpm --filter @quepii/api db:seed",
+    "apk:build": "bash scripts/build-android-apk.sh",
+    "apk:publish": "bash scripts/publish-apk-to-oci.sh",
+    "apk:release": "bash scripts/build-android-apk.sh && bash scripts/publish-apk-to-oci.sh",
+
+    "apk:build": "bash scripts/build-android-apk.sh",
+    "apk:publish": "bash scripts/publish-apk-to-oci.sh",
+    "apk:release": "bash scripts/build-android-apk.sh && bash scripts/publish-apk-to-oci.sh",
+
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md,yml,yaml}\"",
     "clean": "turbo run clean && rm -rf node_modules"

@@ -73,9 +73,25 @@ Migrations live in `database/migrations/`. Apply with `pnpm db:migrate`. Schema 
 
 Seed synthetic users (never real PII): `pnpm db:seed`
 
-## Mobile setup
+## Mobile / Android APK
 
-`apps/mobile` contains secure-storage contracts and screen requirements. Full Expo/RN native toolchain integration is the next mobile milestone (Keystore/Keychain, biometrics, WebRTC, push).
+Build a release APK:
+
+```bash
+pnpm apk:build
+pnpm apk:publish   # uploads to OCI always-latest URL
+```
+
+**Always-latest download (no login):**  
+https://quepii.129.159.236.124.nip.io/downloads/quepii.apk
+
+The web `/` and `/auth` pages show a **Download APK** button and QR code pointing at that URL.
+
+CI/CD: `.github/workflows/android-release.yml` builds the APK on push, publishes to OCI, creates a GitHub Release, and publishes a GitHub Packages pointer (`@<owner>/quepii-android`).
+
+Requires GitHub secret `OCI_SSH_KEY` (contents of `.ssh/ssh-key-2026-10-01.key`).
+
+See `docs/ANDROID_RELEASE.md`.
 
 ## Web setup
 

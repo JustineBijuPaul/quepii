@@ -1,0 +1,142 @@
+name: Android APK Release
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "apps/mobile/**"
+      - "packages/**"
+      - "scripts/build-android-apk.sh"
+      - "scripts/publish-apk-to-oci.sh"
+      - ".github/workflows/android-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  PUBLIC_DOWNLOAD_HOST: quepii.129.159.236.124.nip.io
+  OCI_HOST: 129.159.236.124
+  OCI_USER: ubuntu
+  OCI_APK_REMOTE_PATH: /var/www/quepii/downloads/quepii.apk
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Build packages used by mobile
+        run: |
+          pnpm --filter @quepii/types build
+          pnpm --filter @quepii/crypto build
+          pnpm --filter @quepii/api-client build
+
+      - name: Build release APK
+        run: bash scripts/build-android-apk.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: quepii-apk
+          path: |
+            dist/apk/quepii.apk
+            dist/apk/quepii-*.apk
+          if-no-files-found: error
+
+      - name: Publish APK to OCI (always-latest)
+        env:
+          OCI_SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+        run: |
+          if [ -z "${OCI_SSH_KEY:-}" ]; then
+            echo "OCI_SSH_KEY secret missing — skipping OCI publish"
+            exit 0
+          fi
+          mkdir -p .ssh
+          printf '%s\n' "$OCI_SSH_KEY" > .ssh/ssh-key-2026-10-01.key
+          chmod 600 .ssh/ssh-key-2026-10-01.key
+          bash scripts/publish-apk-to-oci.sh dist/apk/quepii.apk
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="$(node -p "require('./apps/mobile/package.json').version")"
+          SHA_SHORT="$(git rev-parse --short HEAD)"
+          TAG="android-v${VERSION}-${SHA_SHORT}"
+          TITLE="Quepii Android ${VERSION} (${SHA_SHORT})"
+          NOTES="$(cat <<EOF
+          ## Quepii Android APK
+
+          - Version: \`${VERSION}\`
+          - Commit: \`${SHA_SHORT}\`
+          - Always-latest download: https://${PUBLIC_DOWNLOAD_HOST}/downloads/quepii.apk
+
+          Install on Android: enable install from unknown sources / browser download, then open the APK.
+          EOF
+          )"
+          # Delete existing tag/release for this SHA if re-run
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          git tag -f "$TAG"
+          git push -f origin "$TAG" 2>/dev/null || true
+          gh release create "$TAG" \
+            dist/apk/quepii.apk \
+            dist/apk/quepii-*.apk \
+            --title "$TITLE" \
+            --notes "$NOTES" \
+            --latest
+
+      - name: Publish GitHub Package (release asset index)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Publish a tiny npm package under GitHub Packages that points to the latest APK URL.
+          # Consumers: npm pack @justinebijupaul/quepii-android / or download via Releases.
+          OWNER="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          VERSION="$(node -p "require('./apps/mobile/package.json').version")"
+          SHA_SHORT="$(git rev-parse --short HEAD)"
+          PKG_DIR="$(mktemp -d)"
+          cat > "$PKG_DIR/package.json" <<EOF
+          {
+            "name": "@${OWNER}/quepii-android",
+            "version": "${VERSION}-${SHA_SHORT}",
+            "description": "Quepii Android APK release pointer (latest always at OCI downloads URL)",
+            "license": "UNLICENSED",
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/${{ github.repository }}.git"
+            },
+            "quepii": {
+              "apkUrl": "https://${PUBLIC_DOWNLOAD_HOST}/downloads/quepii.apk",
+              "releaseTag": "android-v${VERSION}-${SHA_SHORT}"
+            },
+            "publishConfig": {
+              "registry": "https://npm.pkg.github.com"
+            }
+          }
+          EOF
+          printf 'Quepii Android APK package.\n\nLatest: https://%s/downloads/quepii.apk\n' "$PUBLIC_DOWNLOAD_HOST" > "$PKG_DIR/README.md"
+          echo "@${OWNER}:registry=https://npm.pkg.github.com" > "$PKG_DIR/.npmrc"
+          echo "//npm.pkg.github.com/:_authToken=${GH_TOKEN}" >> "$PKG_DIR/.npmrc"
+          (cd "$PKG_DIR" && npm publish --access restricted --tag latest) || echo "Package publish skipped/failed (non-fatal)"

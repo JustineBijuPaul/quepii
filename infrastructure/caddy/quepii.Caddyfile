@@ -1,0 +1,22 @@
+# Quepii edge site for OCI Caddy (merged into /etc/caddy/Caddyfile by publish script).
+# Host: quepii.<public-ip>.nip.io
+
+quepii.129.159.236.124.nip.io, quepii.129.159.236.124.sslip.io {
+	encode gzip
+
+	handle_path /downloads/* {
+		root * /var/www/quepii/downloads
+		file_server
+		header Content-Disposition "attachment"
+		header Access-Control-Allow-Origin "*"
+	}
+
+	handle /api/* {
+		uri strip_prefix /api
+		reverse_proxy 127.0.0.1:3001
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

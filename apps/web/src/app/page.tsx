@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BrandMark, Button } from "@quepii/ui";
+import { ApkDownloadCard } from "@/components/ApkDownloadCard";
 
 export default function HomePage() {
   return (
@@ -43,6 +44,11 @@ export default function HomePage() {
           <Link href="/connect">
             <Button variant="ghost">Connect partner</Button>
           </Link>
+        </div>
+        <div style={{ marginTop: "1.5rem", display: "flex", justifyContent: "center" }}>
+          <div style={{ width: "min(420px, 100%)", textAlign: "left" }}>
+            <ApkDownloadCard />
+          </div>
         </div>
       </div>
     </main>

@@ -41,7 +41,7 @@ quepii/
 | Web client MVP | IMPLEMENTED | Auth → connect → chat ciphertext path |
 | Worker jobs | IMPLEMENTED | Snap expiry + deletion progression |
 | Unit/integration/security tests | IN_PROGRESS | Crypto unit + API integration/security |
-| Mobile native app | IN_PROGRESS | Scaffold + secure storage contract |
+| Mobile native app | IN_PROGRESS | Expo app + signed release APK; OCI always-latest + GH Releases CI |
 | Media upload/download | NOT_STARTED | Schema ready |
 | Calls / WebRTC signaling | NOT_STARTED | Schema ready |
 | Snaps / stickers product APIs | NOT_STARTED | Schema ready |

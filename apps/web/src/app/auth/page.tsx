@@ -8,6 +8,7 @@ import {
   generateSignedPreKey,
 } from "@quepii/crypto";
 import { BrandMark, Button, Panel, TextField } from "@quepii/ui";
+import { ApkDownloadCard } from "@/components/ApkDownloadCard";
 import { api } from "@/lib/api";
 import { setSession } from "@/lib/session";
 
@@ -110,6 +111,7 @@ export default function AuthPage() {
         >
           {mode === "register" ? "Already have an account? Sign in" : "Need an account? Register"}
         </button>
+        <ApkDownloadCard />
       </Panel>
     </main>
   );

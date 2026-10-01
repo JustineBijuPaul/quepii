@@ -34,10 +34,14 @@ coverage/
 .nyc_output/
 
 # Mobile
-apps/mobile/ios/Pods/
-apps/mobile/android/.gradle/
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/.expo/
 apps/mobile/*.jks
 apps/mobile/*.keystore
+dist/
+apps/web/public/downloads/*.apk
+!apps/web/public/downloads/.gitkeep
 
 # Test artifacts
 playwright-report/
