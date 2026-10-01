@@ -321,13 +321,53 @@ quepii/
 | 14 | Stickers/Reactions | NEEDS_PERFECTION | sticker routes + E2EE msgs | security | Low | reaction UX |
 | 15 | Snaps | NEEDS_PERFECTION | snaps module + worker | concurrency tests | Low | screenshot honesty |
 
+## Modules 16–20 (Social / Presence / Push / Calls / Privacy)
+
+### 16 Social links
+- Client-side URL parse + safe cards; `POST /v1/link-preview` is **local_only** (no SSRF fetch)
+- Provider abstraction in `@quepii/shared` (`SocialLinkProvider`)
+
+### 17 Presence & typing
+- Redis TTL presence + typing; WS handlers; couple-scoped; multi-device aggregate
+
+### 18 Notifications
+- Push token register/revoke; minimal outbox payloads; privacy_mode full/generic/hidden
+- Message send triggers NEW_MESSAGE push without plaintext
+
+### 19 Calling
+- Call create/signal/end/reject + TURN credentials API; WS `call.signal`
+- Couple authz; stranger signaling rejected
+
+### 20 Privacy & app lock
+- `auto_lock_timeout_seconds`, `lock_on_background` columns
+- Web PrivacyShield; mobile SecureStore PIN + AppState lock
+- Screenshot prevention explicitly non-absolute
+
+### Modules 16–20 status matrix
+
+| Module | Area | Previous | Final | Evidence | Tests | Security Risk |
+| ------ | ---- | -------- | ----- | -------- | ----- | ------------- |
+| 16 | URL parsing | IMPLEMENT | NEEDS_PERFECTION | `packages/shared/src/links.ts` | shared unit + security | Low |
+| 16 | Social previews | IMPLEMENT | NEEDS_PERFECTION | local_only preview API | security | Low (no server fetch) |
+| 17 | Presence | PARTIAL | NEEDS_PERFECTION | Redis + WS + REST | security | Low |
+| 17 | Typing | PARTIAL | NEEDS_PERFECTION | ephemeral Redis + rate limit | security | Low |
+| 18 | Push | IMPLEMENT | NEEDS_PERFECTION | outbox sink; adapters TBD | security | Low–Med (provider wiring) |
+| 18 | Notification privacy | PARTIAL | NEEDS_PERFECTION | privacy_mode | security | Low |
+| 19 | Audio calling | IMPLEMENT | NEEDS_PERFECTION | signaling + TURN | security | Med (media UI thin) |
+| 19 | Video calling | IMPLEMENT | NEEDS_PERFECTION | same path, call_type=video | security | Med |
+| 19 | TURN | IMPLEMENT | NEEDS_PERFECTION | short-lived credentials | security | Low if env secrets set |
+| 20 | App lock | IMPLEMENT | NEEDS_PERFECTION | web + mobile PIN gate | security | Med (native biometrics TBD) |
+| 20 | Background privacy | IMPLEMENT | NEEDS_PERFECTION | blur/lock on hide | manual/web | Med (browser limits) |
+| 20 | Screenshot protection | PARTIAL | NEEDS_PERFECTION | documented limits | docs | High residual (platform) |
+
 ## Later modules (not in this change)
 
 | Feature | Status |
 |---------|--------|
 | libsignal full Double Ratchet | BLOCKED on Gate 1 |
-| Presence / Notifications / Calls | NOT_STARTED |
 | Full offline mode (23) | Interface only via sync/pending states |
+| Production FCM/APNs/Web Push adapters | Interface via Redis outbox |
+| Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
 
 ## Open decisions
 
@@ -337,3 +377,9 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 
 - `docs/MODULES_06_10.md` — devices/crypto/E2EE/connection/messaging
 - `docs/MODULES_11_15.md` — sync/media/voice/stickers/snaps
+- `docs/MODULES_16_20.md` — links/presence/push/calls/privacy
+- `docs/SOCIAL_LINK_SECURITY.md`
+- `docs/PRESENCE_ARCHITECTURE.md`
+- `docs/NOTIFICATION_SECURITY.md`
+- `docs/CALLING_ARCHITECTURE.md`
+- `docs/PRIVACY_ARCHITECTURE.md`

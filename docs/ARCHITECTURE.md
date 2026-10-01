@@ -17,13 +17,13 @@
 
 ## Backend modules
 
-`auth` · `users` · `devices` · `connections` · `messages` · `crypto` · `privacy` · `security` · `health` (+ media/snaps/calls/presence/notifications/reports planned)
+`auth` · `users` · `devices` · `connections` · `messages` · `crypto` · `media` · `snaps` · `stickers` · `links` · `presence` · `notifications` · `calls` · `privacy` · `security` · `health` (+ reports planned)
 
 Layering: routes → application services → repositories (`pg`) → PostgreSQL.
 
 ## Realtime
 
-Authenticated WebSocket at `/v1/ws`. Events are authorized per payload; sync remains source of truth.
+Authenticated WebSocket at `/v1/ws` for presence, typing, call signaling, and message hints. Events are authorized per payload; sync remains source of truth for durable ciphertext.
 
 ## Data stores
 

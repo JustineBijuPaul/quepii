@@ -1398,19 +1398,21 @@ where technically feasible.
 # 68. Presence API
 
 ```text
-GET /presence
-POST /presence
+GET /v1/presence
+POST /v1/presence
 ```
 
-Most presence updates SHOULD use WebSocket rather than repeated REST calls.
+Most presence updates SHOULD use WebSocket (`presence.update`, `typing.start`/`typing.stop`) rather than repeated REST calls.
 
 Example:
 
 ```json
 {
-  "status": "online"
+  "state": "online"
 }
 ```
+
+Implemented: couple-scoped Redis presence; unauthorized users receive `PRESENCE_NOT_AUTHORIZED`.
 
 ---
 

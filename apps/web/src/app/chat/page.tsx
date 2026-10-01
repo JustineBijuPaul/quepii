@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { decodePublicKey } from "@quepii/crypto";
 import { Button, Panel, TextField } from "@quepii/ui";
@@ -9,6 +9,8 @@ import { api } from "@/lib/api";
 import { decodeBytes, encodeBytes, getMessagingProtocol } from "@/lib/keystore";
 import { encryptAndUploadMedia } from "@/lib/media";
 import { getAccessToken } from "@/lib/session";
+import { PrivacyShield } from "@/components/PrivacyShield";
+import { SafeLinkCard } from "@/components/SafeLinkCard";
 
 interface ChatMessage {
   message_id: string;
@@ -37,6 +39,12 @@ export default function ChatPage() {
   const [ready, setReady] = useState(false);
   const [stickerKeys, setStickerKeys] = useState<string[]>([]);
   const [recording, setRecording] = useState(false);
+  const [presence, setPresence] = useState<string>("offline");
+  const [typing, setTyping] = useState(false);
+  const [callId, setCallId] = useState<string | null>(null);
+  const [callStatus, setCallStatus] = useState<string | null>(null);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -61,6 +69,13 @@ export default function ChatPage() {
         }
         setPartnerDeviceId(target.id);
         setReady(true);
+
+        try {
+          const p = await api.getPartnerPresence();
+          setPresence(p.state);
+        } catch {
+          setPresence("offline");
+        }
 
         try {
           const packs = await api.listStickerPacks();
@@ -103,6 +118,74 @@ export default function ChatPage() {
       }
     })();
   }, [router]);
+
+
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!token || !ready) return;
+    const base = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/^http/, "ws");
+    const ws = new WebSocket(`${base}/v1/ws?access_token=${encodeURIComponent(token)}`);
+    wsRef.current = ws;
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(String(ev.data)) as { type?: string; payload?: Record<string, unknown> };
+        if (msg.type === "presence" && msg.payload?.state) setPresence(String(msg.payload.state));
+        if (msg.type === "typing") setTyping(msg.payload?.state === "start");
+        if (msg.type === "call.signal") {
+          const action = String(msg.payload?.action ?? "");
+          const id = String(msg.payload?.call_id ?? "");
+          if (action === "incoming") {
+            setCallId(id);
+            setCallStatus(`Incoming ${String(msg.payload?.call_type ?? "audio")} call`);
+          } else if (action === "end" || action === "reject") {
+            setCallStatus(action);
+            setCallId(null);
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    const ping = setInterval(() => {
+      if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
+    }, 25_000);
+    return () => {
+      clearInterval(ping);
+      ws.close();
+      wsRef.current = null;
+    };
+  }, [ready]);
+
+  function emitTyping(active: boolean) {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1) return;
+    ws.send(JSON.stringify({ type: active ? "typing.start" : "typing.stop", payload: {} }));
+  }
+
+  async function startCall(call_type: "audio" | "video") {
+    setError(null);
+    try {
+      const result = await api.createCall({
+        call_type,
+        callee_device_id: partnerDeviceId ?? undefined,
+      });
+      setCallId(result.call_id);
+      setCallStatus(`${call_type} call ${result.status}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Call failed");
+    }
+  }
+
+  async function hangup() {
+    if (!callId) return;
+    try {
+      await api.endCall(callId);
+    } catch {
+      /* ignore */
+    }
+    setCallId(null);
+    setCallStatus("ended");
+  }
 
   async function ensureOutboundSession(remoteDeviceId: string) {
     const protocol = await getMessagingProtocol();
@@ -258,10 +341,16 @@ export default function ChatPage() {
   }
 
   return (
+    <PrivacyShield>
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}>
       <Panel title={`Chat with ${partnerName}`}>
         <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
           Messages are encrypted on this device before upload. The server only sees ciphertext.
+        </p>
+        <p style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
+          Presence: {presence}
+          {typing ? " · typing…" : ""}
+          {callStatus ? ` · ${callStatus}` : ""}
         </p>
         <div
           style={{
@@ -290,7 +379,7 @@ export default function ChatPage() {
                   {m.created_at}
                 </div>
                 {m.plaintext ? (
-                  <div>{m.plaintext}</div>
+                  <SafeLinkCard text={m.plaintext} />
                 ) : m.decrypt_error ? (
                   <div style={{ color: "var(--qp-danger)" }}>Unable to decrypt securely</div>
                 ) : (
@@ -306,7 +395,12 @@ export default function ChatPage() {
           <TextField
             placeholder="Write something private"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              emitTyping(true);
+              if (typingTimer.current) clearTimeout(typingTimer.current);
+              typingTimer.current = setTimeout(() => emitTyping(false), 1500);
+            }}
           />
           <Button type="submit" disabled={!ready}>
             Encrypt & send
@@ -365,7 +459,18 @@ export default function ChatPage() {
         </div>
         {status ? <p style={{ color: "var(--qp-accent)" }}>{status}</p> : null}
         {error ? <p style={{ color: "var(--qp-danger)" }}>{error}</p> : null}
-        <div style={{ marginTop: "1rem", display: "flex", gap: "0.5rem" }}>
+        <div style={{ marginTop: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+          <Button variant="ghost" type="button" disabled={!ready} onClick={() => startCall("audio")}>
+            Audio call
+          </Button>
+          <Button variant="ghost" type="button" disabled={!ready} onClick={() => startCall("video")}>
+            Video call
+          </Button>
+          {callId ? (
+            <Button variant="danger" type="button" onClick={hangup}>
+              End call
+            </Button>
+          ) : null}
           <Button variant="ghost" onClick={() => router.push("/settings")}>
             Settings
           </Button>
@@ -375,5 +480,6 @@ export default function ChatPage() {
         </div>
       </Panel>
     </main>
+    </PrivacyShield>
   );
 }

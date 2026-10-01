@@ -1607,6 +1607,8 @@ automatic lock
 platform secure storage
 ```
 
+**Implementation note:** Web/mobile app lock gates UI without ending the server session. Push tokens bind to `device_id` and are revoked with the device. Native BiometricPrompt / LocalAuthentication / FLAG_SECURE remain platform follow-ups; see `docs/PRIVACY_ARCHITECTURE.md`.
+
 ---
 
 # 91. Device Compromise

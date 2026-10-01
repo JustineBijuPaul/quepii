@@ -3824,6 +3824,8 @@ Avoid indefinitely valid access credentials.
 
 Never send private messages through push-provider payloads.
 
+**Implementation (Modules 16–20):** `notifyUserDevices` emits only type + opaque ids + generic/hidden labels into Redis `push:outbox`. Social link previews are local-only (no server URL fetch). Presence/typing are couple-scoped and ephemeral. Call media is WebRTC client-side; TURN secrets stay server-side. App lock is a local UI gate and does not substitute for device revocation. See `docs/MODULES_16_20.md`.
+
 ---
 
 # 189. Residual Risks

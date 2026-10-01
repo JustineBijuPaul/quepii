@@ -14,6 +14,7 @@
   "dependencies": {
     "@quepii/api-client": "workspace:*",
     "@quepii/crypto": "workspace:*",
+    "@quepii/shared": "workspace:*",
     "@quepii/types": "workspace:*",
     "@quepii/ui": "workspace:*",
     "next": "15.2.1",

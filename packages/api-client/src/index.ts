@@ -271,4 +271,147 @@ export class QuepiiClient {
       body: JSON.stringify(envelope),
     });
   }
+
+  linkPreview(url: string) {
+    return this.request<{
+      provider: string;
+      displayDomain: string;
+      displayTitle: string;
+      targetUrl: string;
+      fetch_mode: string;
+      thumbnail_url: null;
+      description: null;
+    }>("/v1/link-preview", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  }
+
+  getPartnerPresence() {
+    return this.request<{ state: string; shared: boolean }>("/v1/presence");
+  }
+
+  updatePresence(state: "online" | "away" | "offline" | "in_call") {
+    return this.request<{ state: string }>("/v1/presence", {
+      method: "POST",
+      body: JSON.stringify({ state }),
+    });
+  }
+
+  registerPushDevice(input: {
+    platform: "android" | "ios" | "web";
+    provider?: "fcm" | "apns" | "web_push";
+    token: string;
+    app_version?: string;
+  }) {
+    return this.request<{ registered: boolean; provider: string }>("/v1/notifications/devices", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  revokePushDevice() {
+    return this.request<{ revoked: boolean }>("/v1/notifications/devices", {
+      method: "DELETE",
+      body: "{}",
+    });
+  }
+
+  createCall(input: { call_type: "audio" | "video"; callee_device_id?: string }) {
+    return this.request<{ call_id: string; status: string; call_type: string }>("/v1/calls", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  listCalls() {
+    return this.request<{
+      calls: Array<{
+        call_id: string;
+        call_type: string;
+        status: string;
+        started_at: string | null;
+        ended_at: string | null;
+        created_at: string;
+        end_reason: string | null;
+      }>;
+    }>("/v1/calls");
+  }
+
+  getTurnCredentials() {
+    return this.request<{
+      ttl: number;
+      servers: Array<{ urls: string[]; username?: string; credential?: string }>;
+    }>("/v1/calls/turn-credentials");
+  }
+
+  callOffer(callId: string, sdp: string) {
+    return this.request<{ call_id: string; action: string; ok: boolean }>(
+      `/v1/calls/${callId}/offer`,
+      { method: "POST", body: JSON.stringify({ sdp }) },
+    );
+  }
+
+  callAnswer(callId: string, sdp: string) {
+    return this.request<{ call_id: string; action: string; ok: boolean }>(
+      `/v1/calls/${callId}/answer`,
+      { method: "POST", body: JSON.stringify({ sdp }) },
+    );
+  }
+
+  callIce(
+    callId: string,
+    input: { candidate: string; sdp_mid?: string; sdp_m_line_index?: number },
+  ) {
+    return this.request<{ call_id: string; action: string; ok: boolean }>(
+      `/v1/calls/${callId}/ice`,
+      { method: "POST", body: JSON.stringify(input) },
+    );
+  }
+
+  endCall(callId: string) {
+    return this.request<{ call_id: string; action: string; ok: boolean }>(
+      `/v1/calls/${callId}/end`,
+      { method: "POST", body: "{}" },
+    );
+  }
+
+  rejectCall(callId: string) {
+    return this.request<{ call_id: string; action: string; ok: boolean }>(
+      `/v1/calls/${callId}/reject`,
+      { method: "POST", body: "{}" },
+    );
+  }
+
+  getSecuritySettings() {
+    return this.request<{
+      app_lock_enabled: boolean;
+      biometric_unlock_enabled: boolean;
+      screenshot_protection: boolean;
+      auto_lock_timeout_seconds: number;
+      lock_on_background: boolean;
+    }>("/v1/security/settings");
+  }
+
+  patchSecuritySettings(input: Record<string, unknown>) {
+    return this.request<Record<string, unknown>>("/v1/security/settings", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+
+  getNotificationPreferences() {
+    return this.request<{
+      show_preview: boolean;
+      push_enabled: boolean;
+      privacy_mode: "full" | "generic" | "hidden";
+    }>("/v1/notification/preferences");
+  }
+
+  patchNotificationPreferences(input: Record<string, unknown>) {
+    return this.request<Record<string, unknown>>("/v1/notification/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
 }

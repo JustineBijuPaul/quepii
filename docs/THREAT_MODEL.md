@@ -1379,6 +1379,8 @@ or another internal endpoint.
 * Timeouts
 * Response limits
 
+**Implementation status (Modules 16–20):** Server link-preview is `local_only` and does not perform outbound HTTP fetches. Client URL parsing rejects private/reserved hosts and dangerous schemes. See `docs/SOCIAL_LINK_SECURITY.md`. Push payloads omit plaintext (TM-040 mitigated at application layer via Redis outbox minimal metadata).
+
 ---
 
 # 72. TM-026 — Malicious Redirect

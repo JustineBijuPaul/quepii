@@ -123,7 +123,12 @@ export async function sendEncryptedMessage(
       [input.conversation_id],
     );
 
-    return { message_id: input.message_id, duplicate: false };
+    return {
+      message_id: input.message_id,
+      duplicate: false,
+      recipient_user_id: recipient.user_id as string,
+      conversation_id: input.conversation_id,
+    };
   });
 }
 

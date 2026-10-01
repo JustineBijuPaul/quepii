@@ -183,19 +183,19 @@ export async function getTurnCredentials(auth: { userId: string; deviceId: strin
   const servers: Array<{ urls: string[]; username?: string; credential?: string }> = [];
   if (stun.length) servers.push({ urls: stun });
 
-  if (turnUrls.length && env.TURN_CREDENTIAL) {
-    const expiry = Math.floor(Date.now() / 1000) + ttl;
-    const username = `${expiry}:${auth.userId.slice(0, 8)}:${randomBytes(4).toString("hex")}`;
-    const credential = createHmac("sha1", env.TURN_CREDENTIAL).update(username).digest("base64");
-    servers.push({ urls: turnUrls, username, credential });
-  } else if (turnUrls.length && env.TURN_USERNAME && env.TURN_CREDENTIAL) {
-    // Static username + secret only for local coturn; still not committed long-lived in clients —
-    // returned ephemerally over authenticated API.
+  if (turnUrls.length && env.TURN_CREDENTIAL && env.TURN_USERNAME) {
+    // Local coturn static credentials — returned only over authenticated API, never baked into clients.
     servers.push({
       urls: turnUrls,
       username: env.TURN_USERNAME,
       credential: env.TURN_CREDENTIAL,
     });
+  } else if (turnUrls.length && env.TURN_CREDENTIAL) {
+    // coturn REST/HMAC short-lived credentials (shared secret stays server-side).
+    const expiry = Math.floor(Date.now() / 1000) + ttl;
+    const username = `${expiry}:${auth.userId.slice(0, 8)}:${randomBytes(4).toString("hex")}`;
+    const credential = createHmac("sha1", env.TURN_CREDENTIAL).update(username).digest("base64");
+    servers.push({ urls: turnUrls, username, credential });
   }
 
   return { ttl, servers };

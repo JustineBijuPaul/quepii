@@ -5,6 +5,41 @@
 
 export type SocialProvider = "instagram" | "threads" | "x" | "twitter" | "generic" | "unsupported";
 
+/** Provider abstraction — UI/platform code should go through this, not ad-hoc host checks. */
+export interface SocialLinkProvider {
+  id: SocialProvider;
+  detect(hostname: string): boolean;
+  normalize(url: URL): string;
+  renderMetadata(url: URL): { displayTitle: string; displayDomain: string };
+}
+
+export const SOCIAL_LINK_PROVIDERS: SocialLinkProvider[] = [
+  {
+    id: "instagram",
+    detect: (h) => ["instagram.com", "www.instagram.com"].includes(h),
+    normalize: (url) => url.toString(),
+    renderMetadata: (url) => ({ displayTitle: "Instagram", displayDomain: url.hostname.toLowerCase() }),
+  },
+  {
+    id: "threads",
+    detect: (h) => ["threads.net", "www.threads.net"].includes(h),
+    normalize: (url) => url.toString(),
+    renderMetadata: (url) => ({ displayTitle: "Threads", displayDomain: url.hostname.toLowerCase() }),
+  },
+  {
+    id: "x",
+    detect: (h) => ["x.com", "www.x.com"].includes(h),
+    normalize: (url) => url.toString(),
+    renderMetadata: (url) => ({ displayTitle: "X", displayDomain: url.hostname.toLowerCase() }),
+  },
+  {
+    id: "twitter",
+    detect: (h) => ["twitter.com", "www.twitter.com", "mobile.twitter.com"].includes(h),
+    normalize: (url) => url.toString(),
+    renderMetadata: (url) => ({ displayTitle: "X", displayDomain: url.hostname.toLowerCase() }),
+  },
+];
+
 export interface ParsedSocialLink {
   ok: true;
   targetUrl: string;
@@ -83,6 +118,9 @@ export function isBlockedHostname(host: string): boolean {
 
 export function detectSocialProvider(hostname: string): SocialProvider {
   const h = normalizeHost(hostname);
+  for (const provider of SOCIAL_LINK_PROVIDERS) {
+    if (provider.detect(h)) return provider.id;
+  }
   for (const entry of PROVIDER_HOSTS) {
     if (entry.hosts.includes(h)) return entry.provider;
   }

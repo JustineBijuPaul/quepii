@@ -9,6 +9,7 @@ import {
   updateDelivery,
 } from "./service.js";
 import { hub } from "../../ws/hub.js";
+import { notifyUserDevices } from "../notifications/service.js";
 
 export async function messageRoutes(app: FastifyInstance) {
   app.post("/v1/messages", { preHandler: requireAuth }, async (request, reply) => {
@@ -30,6 +31,14 @@ export async function messageRoutes(app: FastifyInstance) {
             conversation_id: body.conversation_id,
           },
         });
+        // Minimal push — never includes plaintext body / URL / media.
+        if (result.recipient_user_id && result.recipient_user_id !== request.auth!.userId) {
+          void notifyUserDevices(result.recipient_user_id, {
+            type: "NEW_MESSAGE",
+            conversation_id: body.conversation_id,
+            message_id: result.message_id,
+          });
+        }
       }
 
       return reply.status(result.duplicate ? 200 : 201).send({
