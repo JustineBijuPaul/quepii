@@ -218,12 +218,18 @@ importers:
 
   apps/worker:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: 3.758.0
+        version: 3.758.0
       '@quepii/config':
         specifier: workspace:*
         version: link:../../packages/config
       dotenv:
         specifier: 16.4.7
         version: 16.4.7
+      ioredis:
+        specifier: 5.5.0
+        version: 5.5.0
       pg:
         specifier: 8.13.3
         version: 8.13.3

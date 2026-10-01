@@ -184,6 +184,15 @@ class RealtimeHub {
     }
     return out;
   }
+
+  /** Local process socket count (for ops metrics — not global cluster size). */
+  connectedCount(): number {
+    let n = 0;
+    for (const client of this.clients.values()) {
+      if (client.socket.readyState === 1) n += 1;
+    }
+    return n;
+  }
 }
 
 export const hub = new RealtimeHub();

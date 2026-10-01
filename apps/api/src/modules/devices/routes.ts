@@ -4,9 +4,11 @@ import { AppError, ErrorCodes, newId } from "@quepii/shared";
 import { requireAuth } from "../../middleware/auth.js";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 import { decodeKeyMaterial } from "../../shared/crypto-util.js";
 import { recordSecurityEvent } from "../security/events.js";
 import { hub } from "../../ws/hub.js";
+import { recordAuditEvent } from "../security/audit.js";
 
 export async function deviceRoutes(app: FastifyInstance) {
   app.get("/v1/devices", { preHandler: requireAuth }, async (request, reply) => {
@@ -96,7 +98,7 @@ export async function deviceRoutes(app: FastifyInstance) {
 
   app.post("/v1/devices/:deviceId/revoke", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { deviceId } = request.params as { deviceId: string };
+      const deviceId = parseUuidParam((request.params as { deviceId: string }).deviceId, "deviceId");
       const owned = await pool.query(
         `SELECT id FROM devices WHERE id = $1 AND user_id = $2`,
         [deviceId, request.auth!.userId],
@@ -124,6 +126,14 @@ export async function deviceRoutes(app: FastifyInstance) {
       });
 
       await recordSecurityEvent(request.auth!.userId, deviceId, "device.revoked", {});
+      await recordAuditEvent({
+        actorUserId: request.auth!.userId,
+        actorDeviceId: request.auth!.deviceId,
+        action: "device.revoked",
+        resourceType: "device",
+        resourceId: deviceId,
+        requestId: request.id,
+      });
       hub.revokeDevice(request.auth!.userId, deviceId);
       return reply.send({ revoked: true });
     } catch (err) {
@@ -133,7 +143,7 @@ export async function deviceRoutes(app: FastifyInstance) {
 
   app.post("/v1/devices/:deviceId/verify", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { deviceId } = request.params as { deviceId: string };
+      const deviceId = parseUuidParam((request.params as { deviceId: string }).deviceId, "deviceId");
       const result = await pool.query(
         `UPDATE devices SET verification_status = 'verified', updated_at = now()
          WHERE id = $1 AND user_id = $2 AND status = 'active'

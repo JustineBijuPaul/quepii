@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { deliveryUpdateSchema, sendMessageSchema } from "@quepii/validation";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 import {
   sendEncryptedMessage,
   syncAll,
@@ -67,7 +68,10 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.get("/v1/conversations/:conversationId/messages", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { conversationId } = request.params as { conversationId: string };
+      const conversationId = parseUuidParam(
+        (request.params as { conversationId: string }).conversationId,
+        "conversationId",
+      );
       const query = request.query as { cursor?: string; limit?: string };
       const result = await syncMessages(
         request.auth!,
@@ -83,7 +87,10 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.get("/v1/conversations/:conversationId/sync", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { conversationId } = request.params as { conversationId: string };
+      const conversationId = parseUuidParam(
+        (request.params as { conversationId: string }).conversationId,
+        "conversationId",
+      );
       const query = request.query as { cursor?: string; limit?: string };
       const result = await syncMessages(
         request.auth!,
@@ -102,7 +109,10 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.post("/v1/messages/:messageId/delivery", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { messageId } = request.params as { messageId: string };
+      const messageId = parseUuidParam(
+        (request.params as { messageId: string }).messageId,
+        "messageId",
+      );
       const body = deliveryUpdateSchema.parse(request.body);
       const result = await updateDelivery(request.auth!, messageId, body.status);
       if (result.updated && result.partner_user_id) {
@@ -122,7 +132,10 @@ export async function messageRoutes(app: FastifyInstance) {
 
   app.post("/v1/messages/:messageId/ack", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { messageId } = request.params as { messageId: string };
+      const messageId = parseUuidParam(
+        (request.params as { messageId: string }).messageId,
+        "messageId",
+      );
       const raw =
         request.body && typeof request.body === "object" ? request.body : { status: "delivered" };
       const body = deliveryUpdateSchema.parse(raw);

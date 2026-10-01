@@ -7,7 +7,8 @@ import {
 import { requireAuth } from "../../middleware/auth.js";
 import { pool } from "../../infrastructure/db.js";
 import { sendError } from "../../shared/errors.js";
-import { recordSecurityEvent } from "../security/events.js";
+import { listOwnSecurityEvents, recordSecurityEvent } from "../security/events.js";
+import { recordAuditEvent } from "../security/audit.js";
 
 export async function privacyRoutes(app: FastifyInstance) {
   app.get("/v1/privacy/settings", { preHandler: requireAuth }, async (request, reply) => {
@@ -150,7 +151,25 @@ export async function privacyRoutes(app: FastifyInstance) {
         "account.security_settings_updated",
         {},
       );
+      await recordAuditEvent({
+        actorUserId: request.auth!.userId,
+        actorDeviceId: request.auth!.deviceId,
+        action: "security.settings_updated",
+        resourceType: "security_settings",
+        resourceId: request.auth!.userId,
+        requestId: request.id,
+      });
       return reply.send(result.rows[0]);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
+  app.get("/v1/security/events", { preHandler: requireAuth }, async (request, reply) => {
+    try {
+      const query = request.query as { limit?: string };
+      const limit = query.limit ? Number(query.limit) : 50;
+      return reply.send(await listOwnSecurityEvents(request.auth!.userId, limit));
     } catch (err) {
       return sendError(reply, request, err);
     }

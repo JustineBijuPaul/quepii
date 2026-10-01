@@ -4,6 +4,7 @@ import { AppError, ErrorCodes, newId } from "@quepii/shared";
 import { requireAuth } from "../../middleware/auth.js";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 import { decodeKeyMaterial } from "../../shared/crypto-util.js";
 import { recordSecurityEvent } from "../security/events.js";
 
@@ -54,7 +55,7 @@ export async function cryptoRoutes(app: FastifyInstance) {
    */
   app.get("/v1/crypto/prekeys/:deviceId", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { deviceId } = request.params as { deviceId: string };
+      const deviceId = parseUuidParam((request.params as { deviceId: string }).deviceId, "deviceId");
 
       const device = await pool.query(
         `SELECT d.id, d.user_id, d.identity_public_key, d.identity_key_algorithm, d.status,

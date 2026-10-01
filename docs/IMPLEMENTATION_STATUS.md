@@ -1,7 +1,7 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-01  
-**Scope focus:** Modules 01–15 (Foundation → Snaps)
+**Scope focus:** Modules 01–30 (Foundation → Background Jobs)
 
 ## Current architecture
 
@@ -385,6 +385,29 @@ quepii/
 
 See `docs/MODULES_21_25.md`.
 
+## Modules 26–30 (API / Backend / Storage / Observability / Jobs)
+
+| Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |
+| ------ | ---- | ------ | -------- | ----- | ------------- | -------------- |
+| 26 | API Security | NEEDS_PERFECTION | helmet/CORS/RL/`parseUuidParam`/no-store; `docs/API_SECURITY.md` | `modules-26-30` + prior IDOR | Low | Prod RL tuning |
+| 27 | Backend Security | NEEDS_PERFECTION | no shell; SSRF local_only; service authz; `docs/BACKEND_SECURITY.md` | SQLi path + SSRF + WS | Low–Med (Redis AUTH ops) | Redis AUTH/TLS in deploy |
+| 28 | Storage Security | NEEDS_PERFECTION | ciphertext media; worker GC; `docs/STORAGE_SECURITY.md` | media IDOR + storage sentinel | Low–Med (bucket policy ops) | IaC private bucket verify |
+| 29 | Observability & Audit | NEEDS_PERFECTION | Pino redact; security/audit events; `/v1/health/metrics` | events + metrics tests | Low | OTel + alert rules |
+| 30 | Background Jobs | NEEDS_PERFECTION | worker tick; SKIP LOCKED deletion; push drain; `docs/BACKGROUND_JOBS.md` | snap expire + outbox sentinel | Low | Provider adapters; richer backoff |
+
+### Completed in this pass
+- UUID path validation across resource routes
+- Cache-Control `no-store`; privacy-safe metrics
+- Audit helper + security event listing API
+- Worker: media GC (`object_key`), push outbox drain + sentinel reject, deletion claim/DLQ
+- Attack tests + E2EE boundary sentinels `QUEPII_PRIVATE_BOUNDARY_26_30_SENTINEL_12345` / `QUEPII_STORAGE_PRIVATE_SENTINEL_26_30`
+- Report: `docs/MODULES_26_30_IMPLEMENTATION_REPORT.md`
+
+### Test evidence
+```text
+pnpm --filter @quepii/api test:security  →  42/42 pass
+```
+
 ## Later modules (not in this change)
 
 | Feature | Status |
@@ -394,6 +417,7 @@ See `docs/MODULES_21_25.md`.
 | Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
 | HttpOnly cookie session migration | Documented follow-up |
 | Certificate pinning with rotation | Deferred (ops) |
+| Modules 31–35 (Testing/Perf/CI/Infra/DR) | Out of scope for 26–30 |
 
 ## Open decisions
 
@@ -404,6 +428,13 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/MODULES_06_10.md` — devices/crypto/E2EE/connection/messaging
 - `docs/MODULES_11_15.md` — sync/media/voice/stickers/snaps
 - `docs/MODULES_16_20.md` — links/presence/push/calls/privacy
+- `docs/MODULES_21_25.md` — web/mobile/offline/block/realtime
+- `docs/MODULES_26_30_IMPLEMENTATION_REPORT.md` — API/backend/storage/obs/jobs
+- `docs/API_SECURITY.md`
+- `docs/BACKEND_SECURITY.md`
+- `docs/STORAGE_SECURITY.md`
+- `docs/OBSERVABILITY_AUDIT.md`
+- `docs/BACKGROUND_JOBS.md`
 - `docs/SOCIAL_LINK_SECURITY.md`
 - `docs/PRESENCE_ARCHITECTURE.md`
 - `docs/NOTIFICATION_SECURITY.md`

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 import { blockUser, listBlocks, unblockUser } from "./service.js";
 
 const blockBodySchema = z.object({
@@ -29,7 +30,7 @@ export async function blockRoutes(app: FastifyInstance) {
 
   app.delete("/v1/blocks/:userId", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { userId } = request.params as { userId: string };
+      const userId = parseUuidParam((request.params as { userId: string }).userId, "userId");
       return reply.send(await unblockUser(request.auth!, userId));
     } catch (err) {
       return sendError(reply, request, err);

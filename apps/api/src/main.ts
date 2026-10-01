@@ -31,7 +31,28 @@ import { sendError } from "./shared/errors.js";
 
 async function bootstrap() {
   const app = Fastify({
-    logger: { level: env.LOG_LEVEL },
+    logger: {
+      level: env.LOG_LEVEL,
+      // Never log secrets / ciphertext bodies (Module 29).
+      redact: {
+        paths: [
+          "req.headers.authorization",
+          "req.headers.cookie",
+          "req.headers['set-cookie']",
+          "res.headers['set-cookie']",
+          "body.password",
+          "body.current_password",
+          "body.new_password",
+          "body.refresh_token",
+          "body.access_token",
+          "body.token",
+          "body.ciphertext",
+          "body.protocol_header",
+          "body.credential",
+        ],
+        censor: "[REDACTED]",
+      },
+    },
     genReqId: (req) => {
       const existing = req.headers["x-request-id"];
       return typeof existing === "string" && existing.length > 0 ? existing : randomUUID();
@@ -70,6 +91,10 @@ async function bootstrap() {
     reply.header("X-Request-ID", request.id);
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("Referrer-Policy", "no-referrer");
+    // Sensitive API responses must not be cached by shared proxies/browsers.
+    if (!reply.getHeader("cache-control")) {
+      reply.header("Cache-Control", "no-store");
+    }
     return payload;
   });
 

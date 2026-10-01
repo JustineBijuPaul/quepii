@@ -1,6 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { pool } from "../../infrastructure/db.js";
 import { redis } from "../../infrastructure/redis.js";
+import { hub } from "../../ws/hub.js";
+
+const startedAt = Date.now();
 
 export async function healthRoutes(app: FastifyInstance) {
   app.get("/health", async () => ({ status: "ok" }));
@@ -16,7 +19,6 @@ export async function healthRoutes(app: FastifyInstance) {
     }
   });
 
-  // Spec-compatible aliases under /v1
   app.get("/v1/health", async () => ({ status: "ok" }));
   app.get("/v1/ready", async (_request, reply) => {
     try {
@@ -26,5 +28,23 @@ export async function healthRoutes(app: FastifyInstance) {
     } catch {
       return reply.status(503).send({ status: "not_ready" });
     }
+  });
+
+  /**
+   * Privacy-safe process metrics — no account/message content.
+   */
+  app.get("/v1/health/metrics", async () => {
+    let pushDepth = 0;
+    try {
+      pushDepth = await redis.llen("push:outbox");
+    } catch {
+      pushDepth = -1;
+    }
+    return {
+      uptime_seconds: Math.floor((Date.now() - startedAt) / 1000),
+      ws_local_connections: hub.connectedCount(),
+      push_outbox_depth: pushDepth,
+      node_memory_rss: process.memoryUsage().rss,
+    };
   });
 }

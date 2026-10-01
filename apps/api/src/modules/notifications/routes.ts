@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { registerPushDeviceSchema } from "@quepii/validation";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 import { registerPushToken, revokePushToken } from "./service.js";
 
 export async function notificationRoutes(app: FastifyInstance) {
@@ -28,7 +29,7 @@ export async function notificationRoutes(app: FastifyInstance) {
     try {
       // Only allow deleting tokens for the authenticated current device.
       // Path deviceId must match auth device (prevents cross-device token wipe by IDOR).
-      const { deviceId } = request.params as { deviceId: string };
+      const deviceId = parseUuidParam((request.params as { deviceId: string }).deviceId, "deviceId");
       if (deviceId !== request.auth!.deviceId) {
         return reply.status(403).send({
           error: {

@@ -6,6 +6,7 @@ import {
 } from "@quepii/validation";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
+import { parseUuidParam } from "../../shared/params.js";
 import {
   completeUpload,
   createUploadSession,
@@ -39,7 +40,7 @@ export async function mediaRoutes(app: FastifyInstance) {
 
   app.put("/v1/media/:mediaId/content", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { mediaId } = request.params as { mediaId: string };
+      const mediaId = parseUuidParam((request.params as { mediaId: string }).mediaId, "mediaId");
       const body = Buffer.isBuffer(request.body)
         ? request.body
         : Buffer.from(request.body as ArrayBuffer);
@@ -52,7 +53,7 @@ export async function mediaRoutes(app: FastifyInstance) {
 
   app.get("/v1/media/:mediaId", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { mediaId } = request.params as { mediaId: string };
+      const mediaId = parseUuidParam((request.params as { mediaId: string }).mediaId, "mediaId");
       const result = await getMediaDownload(request.auth!, mediaId);
       return reply.send(result);
     } catch (err) {
@@ -62,7 +63,7 @@ export async function mediaRoutes(app: FastifyInstance) {
 
   app.get("/v1/media/:mediaId/content", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { mediaId } = request.params as { mediaId: string };
+      const mediaId = parseUuidParam((request.params as { mediaId: string }).mediaId, "mediaId");
       const { body } = await streamMediaContent(request.auth!, mediaId);
       return reply
         .header("Content-Type", "application/octet-stream")
@@ -75,7 +76,7 @@ export async function mediaRoutes(app: FastifyInstance) {
 
   app.delete("/v1/media/:mediaId", { preHandler: requireAuth }, async (request, reply) => {
     try {
-      const { mediaId } = request.params as { mediaId: string };
+      const mediaId = parseUuidParam((request.params as { mediaId: string }).mediaId, "mediaId");
       const result = await deleteMedia(request.auth!, mediaId);
       return reply.send(result);
     } catch (err) {
