@@ -8,6 +8,7 @@ import {
   syncMessages,
   updateDelivery,
 } from "./service.js";
+import { wsEnvelope } from "@quepii/protocol";
 import { hub } from "../../ws/hub.js";
 import { notifyUserDevices } from "../notifications/service.js";
 
@@ -23,14 +24,15 @@ export async function messageRoutes(app: FastifyInstance) {
       );
 
       if (!result.duplicate) {
-        hub.publishToUserDevices(body.recipient_device_id, {
-          type: "message.new",
-          ts: new Date().toISOString(),
-          payload: {
-            message_id: result.message_id,
-            conversation_id: body.conversation_id,
-          },
+        const event = wsEnvelope("message.new", {
+          message_id: result.message_id,
+          conversation_id: body.conversation_id,
         });
+        if (result.recipient_user_id) {
+          hub.publishToDevice(result.recipient_user_id, body.recipient_device_id, event);
+        } else {
+          hub.publishToUserDevices(body.recipient_device_id, event);
+        }
         // Minimal push — never includes plaintext body / URL / media.
         if (result.recipient_user_id && result.recipient_user_id !== request.auth!.userId) {
           void notifyUserDevices(result.recipient_user_id, {
@@ -103,7 +105,16 @@ export async function messageRoutes(app: FastifyInstance) {
       const { messageId } = request.params as { messageId: string };
       const body = deliveryUpdateSchema.parse(request.body);
       const result = await updateDelivery(request.auth!, messageId, body.status);
-      return reply.send(result);
+      if (result.updated && result.partner_user_id) {
+        hub.publishToUser(
+          result.partner_user_id,
+          wsEnvelope(body.status === "read" ? "message.read" : "message.delivered", {
+            message_id: messageId,
+            conversation_id: result.conversation_id,
+          }),
+        );
+      }
+      return reply.send({ updated: result.updated, status: result.status });
     } catch (err) {
       return sendError(reply, request, err);
     }
@@ -116,7 +127,16 @@ export async function messageRoutes(app: FastifyInstance) {
         request.body && typeof request.body === "object" ? request.body : { status: "delivered" };
       const body = deliveryUpdateSchema.parse(raw);
       const result = await updateDelivery(request.auth!, messageId, body.status);
-      return reply.send(result);
+      if (result.updated && result.partner_user_id) {
+        hub.publishToUser(
+          result.partner_user_id,
+          wsEnvelope(body.status === "read" ? "message.read" : "message.delivered", {
+            message_id: messageId,
+            conversation_id: result.conversation_id,
+          }),
+        );
+      }
+      return reply.send({ updated: result.updated, status: result.status });
     } catch (err) {
       return sendError(reply, request, err);
     }

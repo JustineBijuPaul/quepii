@@ -3,6 +3,7 @@ import { pool } from "../../infrastructure/db.js";
 import { redis } from "../../infrastructure/redis.js";
 import { hub } from "../../ws/hub.js";
 import { wsEnvelope } from "@quepii/protocol";
+import { isBlockedEitherWay } from "../blocks/service.js";
 
 const PRESENCE_TTL_SECONDS = 90;
 const TYPING_TTL_SECONDS = 6;
@@ -71,7 +72,7 @@ export async function setDevicePresence(
   if (!(await canShareOnline(userId))) return aggregate;
 
   const partnerId = await partnerIdFor(userId);
-  if (partnerId) {
+  if (partnerId && !(await isBlockedEitherWay(userId, partnerId))) {
     hub.publishToUser(
       partnerId,
       wsEnvelope("presence", {
@@ -92,6 +93,9 @@ export async function getPartnerPresence(userId: string) {
   const partnerId = await partnerIdFor(userId);
   if (!partnerId) {
     throw new AppError(ErrorCodes.PRESENCE_NOT_AUTHORIZED, "No active partner connection.", 403);
+  }
+  if (await isBlockedEitherWay(userId, partnerId)) {
+    throw new AppError(ErrorCodes.BLOCKED, "Action not permitted.", 403);
   }
   if (!(await canShareOnline(partnerId))) {
     return { state: "offline" as const, shared: false };

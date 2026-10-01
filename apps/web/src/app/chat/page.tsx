@@ -11,6 +11,7 @@ import { encryptAndUploadMedia } from "@/lib/media";
 import { getAccessToken } from "@/lib/session";
 import { PrivacyShield } from "@/components/PrivacyShield";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
+import { enqueueEncrypted, flushOutbox } from "@/lib/offline-queue";
 
 interface ChatMessage {
   message_id: string;
@@ -124,8 +125,13 @@ export default function ChatPage() {
     const token = getAccessToken();
     if (!token || !ready) return;
     const base = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/^http/, "ws");
-    const ws = new WebSocket(`${base}/v1/ws?access_token=${encodeURIComponent(token)}`);
+    // Prefer Sec-WebSocket-Protocol bearer token — avoid access_token in query/logs/Referer.
+    const ws = new WebSocket(`${base}/v1/ws`, ["quepii", `bearer.${token}`]);
     wsRef.current = ws;
+    ws.onopen = () => {
+      // Fallback first-message auth if server ignored subprotocol
+      ws.send(JSON.stringify({ type: "auth", payload: { access_token: token } }));
+    };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(String(ev.data)) as { type?: string; payload?: Record<string, unknown> };
@@ -230,15 +236,33 @@ export default function ChatPage() {
     const messageId = crypto.randomUUID();
     const ciphertext = encodeBytes(sealed.ciphertext);
     const protocol_header = encodeBytes(sealed.protocolHeader);
-    await api.sendMessage({
+    const envelope = {
       conversation_id: conversationId,
       message_id: messageId,
       recipient_device_id: partnerDeviceId,
       message_type: messageType,
       ciphertext,
       protocol_header,
+      protocol_version: 1,
       idempotency_key: messageId,
-    });
+    };
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        throw new Error("offline");
+      }
+      await api.sendMessage(envelope);
+    } catch {
+      await enqueueEncrypted({
+        id: messageId,
+        conversation_id: conversationId,
+        recipient_device_id: partnerDeviceId,
+        message_type: messageType,
+        ciphertext,
+        protocol_header,
+        protocol_version: 1,
+      });
+      setStatus("Queued encrypted message offline — will send when online");
+    }
     setMessages((prev) => [
       {
         message_id: messageId,

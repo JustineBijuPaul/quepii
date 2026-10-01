@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isBlockedHostname, parseSocialLink } from "./links.js";
+import { parseSafeDeepLink } from "./deep-links.js";
 
 test("parses Instagram / Threads / X URLs", () => {
   assert.equal(parseSocialLink("https://www.instagram.com/p/abc").ok, true);
@@ -27,4 +28,9 @@ test("rejects private / localhost hosts", () => {
 test("rejects oversized and credentialed URLs", () => {
   assert.equal(parseSocialLink("https://example.com/" + "a".repeat(3000)).ok, false);
   assert.equal(parseSocialLink("https://user:pass@example.com/").ok, false);
+});
+
+test("deep link allowlist", () => {
+  assert.equal(parseSafeDeepLink("https://attacker.example/connect").ok, false);
+  assert.equal(parseSafeDeepLink("quepii://connect?token=abc").ok, true);
 });

@@ -1876,10 +1876,12 @@ The API transports verification data but does not invent the cryptographic trust
 Depending on product requirements:
 
 ```text
-POST /blocks
-GET /blocks
-DELETE /blocks/:userId
+POST /v1/blocks
+GET /v1/blocks
+DELETE /v1/blocks/:userId
 ```
+
+Implemented: partner-only block creates a durable `blocks` row, disconnects an active couple if present, ends active calls, and rejects subsequent messages/calls/presence/invite redemption. Unblock does not auto-reconnect.
 
 Because Quepii is intentionally 1-to-1, blocking semantics should primarily protect against:
 

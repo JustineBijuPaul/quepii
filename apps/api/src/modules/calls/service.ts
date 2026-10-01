@@ -8,6 +8,7 @@ import { wsEnvelope } from "@quepii/protocol";
 import { setDevicePresence } from "../presence/service.js";
 import { notifyUserDevices } from "../notifications/service.js";
 import { recordSecurityEvent } from "../security/events.js";
+import { assertNotBlocked } from "../blocks/service.js";
 
 async function activeConnection(userId: string) {
   const result = await pool.query(
@@ -53,6 +54,7 @@ export async function createCall(
 ) {
   const conn = await activeConnection(auth.userId);
   const partnerId = conn.user_a_id === auth.userId ? conn.user_b_id : conn.user_a_id;
+  await assertNotBlocked(auth.userId, partnerId);
 
   if (input.callee_device_id) {
     const device = await pool.query(

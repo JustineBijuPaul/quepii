@@ -250,6 +250,18 @@ export async function resetSessionMemory(): Promise<void> {
   protocol = null;
 }
 
+/** Wipe IndexedDB crypto material (logout / device revoke). Not forensic erase. */
+export async function wipeDeviceKeys(): Promise<void> {
+  memorySessions = new MemorySessionStore();
+  protocol = null;
+  await new Promise<void>((resolve, reject) => {
+    const req = indexedDB.deleteDatabase(DB_NAME);
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => resolve();
+  });
+}
+
 export function encodeBytes(bytes: Uint8Array): string {
   return encodePublicKey(bytes);
 }

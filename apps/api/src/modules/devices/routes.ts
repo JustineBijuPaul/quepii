@@ -6,6 +6,7 @@ import { pool, withTransaction } from "../../infrastructure/db.js";
 import { sendError } from "../../shared/errors.js";
 import { decodeKeyMaterial } from "../../shared/crypto-util.js";
 import { recordSecurityEvent } from "../security/events.js";
+import { hub } from "../../ws/hub.js";
 
 export async function deviceRoutes(app: FastifyInstance) {
   app.get("/v1/devices", { preHandler: requireAuth }, async (request, reply) => {
@@ -123,6 +124,7 @@ export async function deviceRoutes(app: FastifyInstance) {
       });
 
       await recordSecurityEvent(request.auth!.userId, deviceId, "device.revoked", {});
+      hub.revokeDevice(request.auth!.userId, deviceId);
       return reply.send({ revoked: true });
     } catch (err) {
       return sendError(reply, request, err);

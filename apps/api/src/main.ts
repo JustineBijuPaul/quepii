@@ -21,8 +21,11 @@ import { notificationRoutes } from "./modules/notifications/routes.js";
 import { callRoutes } from "./modules/calls/routes.js";
 import { cryptoRoutes } from "./modules/crypto/routes.js";
 import { privacyRoutes } from "./modules/privacy/routes.js";
+import { blockRoutes } from "./modules/blocks/routes.js";
+import { reportRoutes } from "./modules/reports/routes.js";
 import { healthRoutes } from "./modules/health/routes.js";
 import { wsRoutes } from "./ws/routes.js";
+import { hub } from "./ws/hub.js";
 import { AppError } from "@quepii/shared";
 import { sendError } from "./shared/errors.js";
 
@@ -92,15 +95,19 @@ async function bootstrap() {
   await app.register(callRoutes);
   await app.register(cryptoRoutes);
   await app.register(privacyRoutes);
+  await app.register(blockRoutes);
+  await app.register(reportRoutes);
   await app.register(wsRoutes);
 
   await connectRedis();
+  await hub.start();
 
   const port = Number(process.env.PORT ?? 3001);
   await app.listen({ port, host: "0.0.0.0" });
   app.log.info(`Quepii API listening on :${port}`);
 
   const shutdown = async () => {
+    await hub.stop();
     await app.close();
     await pool.end();
     process.exit(0);

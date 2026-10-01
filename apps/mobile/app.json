@@ -15,7 +15,14 @@
     },
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.quepii.app"
+      "bundleIdentifier": "com.quepii.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Quepii needs the camera for video calls and snaps.",
+        "NSMicrophoneUsageDescription": "Quepii needs the microphone for calls and voice notes.",
+        "NSFaceIDUsageDescription": "Quepii uses Face ID to unlock the app.",
+        "ITSAppUsesNonExemptEncryption": false
+      },
+      "associatedDomains": ["applinks:quepii.app"]
     },
     "android": {
       "package": "com.quepii.app",
@@ -32,11 +39,42 @@
         "VIBRATE",
         "USE_BIOMETRIC",
         "USE_FINGERPRINT"
+      ],
+      "allowBackup": false,
+      "usesCleartextTraffic": false,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "quepii.app",
+              "pathPrefix": "/connect"
+            },
+            {
+              "scheme": "quepii",
+              "host": "*"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
       ]
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": false
+          },
+          "ios": {
+            "flipper": false
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

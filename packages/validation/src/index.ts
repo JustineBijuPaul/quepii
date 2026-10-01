@@ -225,6 +225,18 @@ export const changePasswordSchema = z.object({
   new_password: z.string().min(12).max(128),
 });
 
+export const createReportSchema = z.object({
+  reason: z.enum(["HARASSMENT", "SPAM", "IMPERSONATION", "SECURITY", "OTHER"]),
+  details: z.string().max(2000).optional(),
+  /** Opaque ids only — never submit message plaintext unless user explicitly pastes into details. */
+  context: z
+    .object({
+      message_id: z.string().uuid().optional(),
+      call_id: z.string().uuid().optional(),
+    })
+    .optional(),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
@@ -234,3 +246,4 @@ export type CompleteMediaUploadInput = z.infer<typeof completeMediaUploadSchema>
 export type CreateSnapInput = z.infer<typeof createSnapSchema>;
 export type RegisterPushDeviceInput = z.infer<typeof registerPushDeviceSchema>;
 export type CreateCallInput = z.infer<typeof createCallSchema>;
+export type CreateReportInput = z.infer<typeof createReportSchema>;

@@ -24,4 +24,16 @@ export function setSession(access: string, refresh?: string) {
 export function clearSession() {
   sessionStorage.removeItem(ACCESS);
   sessionStorage.removeItem(REFRESH);
+  // App-lock PIN hash / lock config are session-scoped privacy UX — clear on logout.
+  sessionStorage.removeItem("quepii_app_lock_v1");
+  sessionStorage.removeItem("quepii_app_lock_pin_hash_v1");
+}
+
+/** Full local logout cleanup: tokens + crypto IDB + offline outbox (caller awaits). */
+export async function clearLocalClientState() {
+  clearSession();
+  const { wipeDeviceKeys } = await import("./keystore");
+  const { clearOutbox } = await import("./offline-queue");
+  await wipeDeviceKeys().catch(() => undefined);
+  await clearOutbox().catch(() => undefined);
 }

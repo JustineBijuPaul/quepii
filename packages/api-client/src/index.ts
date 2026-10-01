@@ -414,4 +414,35 @@ export class QuepiiClient {
       body: JSON.stringify(input),
     });
   }
+
+  blockUser(user_id: string) {
+    return this.request<{ blocked: boolean; blocked_user_id: string }>("/v1/blocks", {
+      method: "POST",
+      body: JSON.stringify({ user_id }),
+    });
+  }
+
+  listBlocks() {
+    return this.request<{
+      blocks: Array<{ block_id: string; blocked_user_id: string; created_at: string }>;
+    }>("/v1/blocks");
+  }
+
+  unblockUser(userId: string) {
+    return this.request<{ unblocked: boolean }>(`/v1/blocks/${userId}`, {
+      method: "DELETE",
+      body: "{}",
+    });
+  }
+
+  createReport(input: {
+    reason: "HARASSMENT" | "SPAM" | "IMPERSONATION" | "SECURITY" | "OTHER";
+    details?: string;
+    context?: { message_id?: string; call_id?: string };
+  }) {
+    return this.request<{ report_id: string; status: string }>("/v1/reports", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
 }

@@ -4,6 +4,7 @@ import type { SendMessageInput } from "@quepii/validation";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { decodeKeyMaterial } from "../../shared/crypto-util.js";
 import { encodeSyncCursor, parseAnyCursor } from "./sync-cursor.js";
+import { assertNotBlocked } from "../blocks/service.js";
 
 /**
  * Backend stores and routes ciphertext envelopes only.
@@ -74,6 +75,9 @@ export async function sendEncryptedMessage(
     if (recipient.user_id !== partnerId && recipient.user_id !== auth.userId) {
       // Allow multi-device sync to own devices + partner devices only
       throw new AppError(ErrorCodes.FORBIDDEN, "Recipient device not authorized.", 403);
+    }
+    if (recipient.user_id === partnerId) {
+      await assertNotBlocked(auth.userId, partnerId);
     }
 
     const ciphertext = decodeKeyMaterial(input.ciphertext);
@@ -264,7 +268,8 @@ export async function updateDelivery(
   status: "delivered" | "read",
 ) {
   const msg = await pool.query(
-    `SELECT m.id, m.recipient_device_id, c.user_a_id, c.user_b_id
+    `SELECT m.id, m.recipient_device_id, m.sender_device_id, m.conversation_id,
+            c.user_a_id, c.user_b_id
      FROM messages m
      JOIN conversations conv ON conv.id = m.conversation_id
      JOIN connections c ON c.id = conv.connection_id
@@ -294,5 +299,12 @@ export async function updateDelivery(
     [messageId, auth.deviceId],
   );
 
-  return { updated: true, status };
+  return {
+    updated: true,
+    status,
+    conversation_id: row.conversation_id as string,
+    sender_device_id: row.sender_device_id as string,
+    partner_user_id:
+      (row.user_a_id === auth.userId ? row.user_b_id : row.user_a_id) as string,
+  };
 }

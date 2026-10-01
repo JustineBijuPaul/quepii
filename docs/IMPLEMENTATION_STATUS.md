@@ -360,14 +360,40 @@ quepii/
 | 20 | Background privacy | IMPLEMENT | NEEDS_PERFECTION | blur/lock on hide | manual/web | Med (browser limits) |
 | 20 | Screenshot protection | PARTIAL | NEEDS_PERFECTION | documented limits | docs | High residual (platform) |
 
+## Modules 21–25 (Web/Mobile Security, Offline, Blocking, Realtime)
+
+| Module | Area | Previous | Final | Evidence | Tests | Security Risk |
+| ------ | ---- | -------- | ----- | -------- | ----- | ------------- |
+| 21 | CSP | PARTIAL | NEEDS_PERFECTION | `next.config.ts` | web unit + sec | Low |
+| 21 | XSS | NEEDS_PERFECTION | NEEDS_PERFECTION | no dang. HTML; React text | sec | Low |
+| 21 | WebAuthn | PARTIAL | PARTIAL | unlock helper only | manual | Med |
+| 21 | WebRTC | PARTIAL | NEEDS_PERFECTION | signaling authz | sec 19/25 | Med |
+| 22 | Android storage | PARTIAL | NEEDS_PERFECTION | SecureStore wrapper | unit deep-link | Low–Med |
+| 22 | iOS storage | PARTIAL | NEEDS_PERFECTION | Keychain via SecureStore | docs | Low–Med |
+| 22 | Network security | IMPLEMENT | NEEDS_PERFECTION | cleartext off | config | Low |
+| 22 | Deep links | IMPLEMENT | NEEDS_PERFECTION | allowlist | sec | Low |
+| 23 | Local DB | PARTIAL | NEEDS_PERFECTION | crypto IDB + outbox | web | Med (browser) |
+| 23 | Offline queue | IMPLEMENT | NEEDS_PERFECTION | ciphertext outbox | manual/e2e | Low |
+| 23 | Media cache | PARTIAL | PARTIAL | no durable plaintext cache | — | Med |
+| 23 | Device revocation | PARTIAL | NEEDS_PERFECTION | WS close + wipe helpers | sec | Low |
+| 24 | Blocking | IMPLEMENT | NEEDS_PERFECTION | routes + enforcement | sec | Low |
+| 24 | Reporting | IMPLEMENT | NEEDS_PERFECTION | partner-scoped | sec | Low |
+| 25 | WebSocket | PARTIAL | NEEDS_PERFECTION | auth + RL + envelope | sec | Low |
+| 25 | Presence | NEEDS_PERFECTION | NEEDS_PERFECTION | block-aware | sec | Low |
+| 25 | Event authorization | PARTIAL | NEEDS_PERFECTION | couple + block | sec | Low |
+| 25 | Scaling | IMPLEMENT | NEEDS_PERFECTION | Redis fan-out | sec | Med (ops) |
+
+See `docs/MODULES_21_25.md`.
+
 ## Later modules (not in this change)
 
 | Feature | Status |
 |---------|--------|
 | libsignal full Double Ratchet | BLOCKED on Gate 1 |
-| Full offline mode (23) | Interface only via sync/pending states |
 | Production FCM/APNs/Web Push adapters | Interface via Redis outbox |
 | Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
+| HttpOnly cookie session migration | Documented follow-up |
+| Certificate pinning with rotation | Deferred (ops) |
 
 ## Open decisions
 

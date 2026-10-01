@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { hashToken } from "../../shared/crypto-util.js";
 import { recordSecurityEvent } from "../security/events.js";
+import { assertNotBlocked, isBlockedEitherWay } from "../blocks/service.js";
 
 async function getPublicUser(userId: string) {
   const result = await pool.query(
@@ -107,6 +108,9 @@ export async function redeemInvitation(redeemerUserId: string, token: string) {
     }
     if (invite.creator_user_id === redeemerUserId) {
       throw new AppError(ErrorCodes.VALIDATION_ERROR, "Cannot redeem your own invitation.", 400);
+    }
+    if (await isBlockedEitherWay(redeemerUserId, invite.creator_user_id)) {
+      throw new AppError(ErrorCodes.BLOCKED, "Action not permitted.", 403);
     }
 
     // Lock both users in deterministic order to avoid deadlocks

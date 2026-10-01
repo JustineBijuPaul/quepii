@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
-import { getAccessToken, clearSession } from "@/lib/session";
+import { getAccessToken, clearLocalClientState } from "@/lib/session";
 import {
   loadLockConfig,
   saveLockConfig,
@@ -213,8 +213,8 @@ export default function SettingsPage() {
           </Button>
           <Button
             variant="danger"
-            onClick={() => {
-              clearSession();
+            onClick={async () => {
+              await clearLocalClientState();
               router.push("/auth");
             }}
           >
