@@ -7,7 +7,8 @@
 # Env:
 #   OCI_HOST            default 129.159.236.124
 #   OCI_USER            default ubuntu
-#   OCI_SSH_KEY         default .ssh/ssh-key-2026-10-01.key (repo-relative)
+#   OCI_SSH_KEY_FILE    path to private key (default .ssh/ssh-key-2026-10-01.key)
+#   OCI_SSH_KEY         optional PEM contents; written to a temp key file when set
 #   OCI_APK_REMOTE_PATH default /var/www/quepii/downloads/quepii.apk
 #   PUBLIC_DOWNLOAD_HOST default quepii.<OCI_HOST>.nip.io
 set -euo pipefail
@@ -15,13 +16,33 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOST="${OCI_HOST:-129.159.236.124}"
 USER_NAME="${OCI_USER:-ubuntu}"
-KEY="${OCI_SSH_KEY:-$ROOT/.ssh/ssh-key-2026-10-01.key}"
+KEY="${OCI_SSH_KEY_FILE:-$ROOT/.ssh/ssh-key-2026-10-01.key}"
 REMOTE_PATH="${OCI_APK_REMOTE_PATH:-/var/www/quepii/downloads/quepii.apk}"
 PUBLIC_HOST="${PUBLIC_DOWNLOAD_HOST:-quepii.${HOST}.nip.io}"
 APK="${1:-$ROOT/dist/apk/quepii.apk}"
+TMP_KEY=""
+
+cleanup() {
+  if [[ -n "${TMP_KEY}" && -f "${TMP_KEY}" ]]; then
+    rm -f "${TMP_KEY}"
+  fi
+}
+trap cleanup EXIT
+
+# If OCI_SSH_KEY holds PEM material (not a path), materialize a temp key file.
+if [[ -n "${OCI_SSH_KEY:-}" ]]; then
+  if [[ -f "${OCI_SSH_KEY}" ]]; then
+    KEY="${OCI_SSH_KEY}"
+  elif [[ "${OCI_SSH_KEY}" == *"BEGIN"* && "${OCI_SSH_KEY}" == *"PRIVATE KEY"* ]]; then
+    TMP_KEY="$(mktemp)"
+    printf '%s\n' "${OCI_SSH_KEY}" > "${TMP_KEY}"
+    KEY="${TMP_KEY}"
+  fi
+fi
 
 if [[ ! -f "$KEY" ]]; then
   echo "SSH key not found: $KEY" >&2
+  echo "Set OCI_SSH_KEY_FILE to a key path, or OCI_SSH_KEY to PEM contents." >&2
   exit 1
 fi
 chmod 600 "$KEY" || true

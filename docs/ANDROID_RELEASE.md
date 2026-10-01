@@ -53,7 +53,7 @@ On push to `main` (mobile/packages/scripts changes) or manual dispatch:
 
 | Secret | Value |
 |--------|-------|
-| `OCI_SSH_KEY` | Full private key PEM from `.ssh/ssh-key-2026-10-01.key` |
+| `OCI_SSH_KEY` | Full private key PEM from `.ssh/ssh-key-2026-10-01.key` (script accepts PEM contents or a file path via `OCI_SSH_KEY_FILE`) |
 
 ```bash
 gh secret set OCI_SSH_KEY < .ssh/ssh-key-2026-10-01.key

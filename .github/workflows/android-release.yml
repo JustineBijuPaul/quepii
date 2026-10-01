@@ -89,9 +89,6 @@ jobs:
             echo "OCI_SSH_KEY secret missing — skipping OCI publish"
             exit 0
           fi
-          mkdir -p .ssh
-          printf '%s\n' "$OCI_SSH_KEY" > .ssh/ssh-key-2026-10-01.key
-          chmod 600 .ssh/ssh-key-2026-10-01.key
           bash scripts/publish-apk-to-oci.sh dist/apk/quepii.apk
 
       - name: Create GitHub Release
