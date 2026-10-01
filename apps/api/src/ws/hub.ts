@@ -48,6 +48,21 @@ class RealtimeHub {
       }
     }
   }
+
+  isDeviceConnected(userId: string, deviceId: string): boolean {
+    const client = this.clients.get(this.key(userId, deviceId));
+    return Boolean(client && client.socket.readyState === 1);
+  }
+
+  connectedDeviceIds(userId: string): string[] {
+    const out: string[] = [];
+    for (const client of this.clients.values()) {
+      if (client.userId === userId && client.socket.readyState === 1) {
+        out.push(client.deviceId);
+      }
+    }
+    return out;
+  }
 }
 
 export const hub = new RealtimeHub();

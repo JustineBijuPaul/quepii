@@ -174,12 +174,41 @@ export const privacySettingsSchema = z.object({
 export const notificationPreferencesSchema = z.object({
   show_preview: z.boolean().optional(),
   push_enabled: z.boolean().optional(),
+  privacy_mode: z.enum(["full", "generic", "hidden"]).optional(),
 });
 
 export const securitySettingsSchema = z.object({
   app_lock_enabled: z.boolean().optional(),
   biometric_unlock_enabled: z.boolean().optional(),
   screenshot_protection: z.boolean().optional(),
+  auto_lock_timeout_seconds: z.union([z.literal(0), z.literal(30), z.literal(60), z.literal(300), z.literal(900)]).optional(),
+  lock_on_background: z.boolean().optional(),
+});
+
+export const linkPreviewSchema = z.object({
+  url: z.string().min(1).max(2048),
+});
+
+export const registerPushDeviceSchema = z.object({
+  platform: z.enum(["android", "ios", "web"]),
+  provider: z.enum(["fcm", "apns", "web_push"]).optional(),
+  token: z.string().min(8).max(4096),
+  app_version: z.string().max(40).optional(),
+});
+
+export const createCallSchema = z.object({
+  call_type: z.enum(["audio", "video"]),
+  callee_device_id: z.string().uuid().optional(),
+});
+
+export const callSdpSchema = z.object({
+  sdp: z.string().min(1).max(256_000),
+});
+
+export const callIceSchema = z.object({
+  candidate: z.string().min(1).max(8192),
+  sdp_mid: z.string().max(64).optional(),
+  sdp_m_line_index: z.number().int().nonnegative().optional(),
 });
 
 export const requestEmailVerificationSchema = z.object({
@@ -203,3 +232,5 @@ export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type CreateMediaUploadInput = z.infer<typeof createMediaUploadSchema>;
 export type CompleteMediaUploadInput = z.infer<typeof completeMediaUploadSchema>;
 export type CreateSnapInput = z.infer<typeof createSnapSchema>;
+export type RegisterPushDeviceInput = z.infer<typeof registerPushDeviceSchema>;
+export type CreateCallInput = z.infer<typeof createCallSchema>;

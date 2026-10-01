@@ -62,10 +62,14 @@ export async function privacyRoutes(app: FastifyInstance) {
   app.get("/v1/notification/preferences", { preHandler: requireAuth }, async (request, reply) => {
     try {
       const result = await pool.query(
-        `SELECT show_preview, push_enabled FROM notification_preferences WHERE user_id = $1`,
+        `SELECT show_preview, push_enabled, privacy_mode FROM notification_preferences WHERE user_id = $1`,
         [request.auth!.userId],
       );
-      const row = result.rows[0] ?? { show_preview: false, push_enabled: true };
+      const row = result.rows[0] ?? {
+        show_preview: false,
+        push_enabled: true,
+        privacy_mode: "generic",
+      };
       return reply.send(row);
     } catch (err) {
       return sendError(reply, request, err);
@@ -79,10 +83,16 @@ export async function privacyRoutes(app: FastifyInstance) {
         `UPDATE notification_preferences SET
            show_preview = COALESCE($2, show_preview),
            push_enabled = COALESCE($3, push_enabled),
+           privacy_mode = COALESCE($4, privacy_mode),
            updated_at = now()
          WHERE user_id = $1
-         RETURNING show_preview, push_enabled`,
-        [request.auth!.userId, body.show_preview ?? null, body.push_enabled ?? null],
+         RETURNING show_preview, push_enabled, privacy_mode`,
+        [
+          request.auth!.userId,
+          body.show_preview ?? null,
+          body.push_enabled ?? null,
+          body.privacy_mode ?? null,
+        ],
       );
       return reply.send(result.rows[0]);
     } catch (err) {
@@ -93,7 +103,8 @@ export async function privacyRoutes(app: FastifyInstance) {
   app.get("/v1/security/settings", { preHandler: requireAuth }, async (request, reply) => {
     try {
       const result = await pool.query(
-        `SELECT app_lock_enabled, biometric_unlock_enabled, screenshot_protection
+        `SELECT app_lock_enabled, biometric_unlock_enabled, screenshot_protection,
+                auto_lock_timeout_seconds, lock_on_background
          FROM security_settings WHERE user_id = $1`,
         [request.auth!.userId],
       );
@@ -101,6 +112,8 @@ export async function privacyRoutes(app: FastifyInstance) {
         app_lock_enabled: false,
         biometric_unlock_enabled: false,
         screenshot_protection: false,
+        auto_lock_timeout_seconds: 60,
+        lock_on_background: true,
       };
       return reply.send(row);
     } catch (err) {
@@ -116,14 +129,19 @@ export async function privacyRoutes(app: FastifyInstance) {
            app_lock_enabled = COALESCE($2, app_lock_enabled),
            biometric_unlock_enabled = COALESCE($3, biometric_unlock_enabled),
            screenshot_protection = COALESCE($4, screenshot_protection),
+           auto_lock_timeout_seconds = COALESCE($5, auto_lock_timeout_seconds),
+           lock_on_background = COALESCE($6, lock_on_background),
            updated_at = now()
          WHERE user_id = $1
-         RETURNING app_lock_enabled, biometric_unlock_enabled, screenshot_protection`,
+         RETURNING app_lock_enabled, biometric_unlock_enabled, screenshot_protection,
+                   auto_lock_timeout_seconds, lock_on_background`,
         [
           request.auth!.userId,
           body.app_lock_enabled ?? null,
           body.biometric_unlock_enabled ?? null,
           body.screenshot_protection ?? null,
+          body.auto_lock_timeout_seconds ?? null,
+          body.lock_on_background ?? null,
         ],
       );
       await recordSecurityEvent(

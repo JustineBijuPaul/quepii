@@ -3,6 +3,8 @@ import { wsEnvelope } from "@quepii/protocol";
 import { verifyAccessToken } from "../modules/auth/tokens.js";
 import { pool } from "../infrastructure/db.js";
 import { hub } from "./hub.js";
+import { setDevicePresence, setTyping, touchPresence } from "../modules/presence/service.js";
+import { signalCall } from "../modules/calls/service.js";
 
 export async function wsRoutes(app: FastifyInstance) {
   app.get("/v1/ws", { websocket: true }, async (socket, request) => {
@@ -38,34 +40,52 @@ export async function wsRoutes(app: FastifyInstance) {
     }
 
     hub.add({ userId: auth.userId, deviceId: auth.deviceId, socket });
+    await setDevicePresence(auth.userId, auth.deviceId, "online");
     socket.send(JSON.stringify(wsEnvelope("pong", { ok: true })));
 
     socket.on("message", async (raw) => {
       try {
-        const msg = JSON.parse(String(raw)) as { type?: string; payload?: Record<string, unknown> };
+        const msg = JSON.parse(String(raw)) as {
+          type?: string;
+          payload?: Record<string, unknown>;
+        };
         if (msg.type === "ping") {
+          await touchPresence(auth.userId, auth.deviceId);
           socket.send(JSON.stringify(wsEnvelope("pong", { ok: true })));
           return;
         }
+        if (msg.type === "presence.update") {
+          const state = String(msg.payload?.state ?? "online") as
+            | "online"
+            | "away"
+            | "offline"
+            | "in_call";
+          if (!["online", "away", "offline", "in_call"].includes(state)) return;
+          await setDevicePresence(auth.userId, auth.deviceId, state);
+          return;
+        }
         if (msg.type === "typing.start" || msg.type === "typing.stop") {
-          // Presence/typing are ephemeral — authorize via active connection, never persist typing.
-          const me = await pool.query(
-            `SELECT active_connection_id FROM users WHERE id = $1`,
-            [auth.userId],
+          await setTyping(auth.userId, auth.deviceId, msg.type === "typing.start");
+          return;
+        }
+        if (msg.type === "call.signal") {
+          const callId = String(msg.payload?.call_id ?? "");
+          const action = String(msg.payload?.action ?? "");
+          if (!callId || !["offer", "answer", "ice", "end", "reject"].includes(action)) {
+            socket.send(
+              JSON.stringify(
+                wsEnvelope("error", { code: "VALIDATION_ERROR", message: "Invalid call signal" }),
+              ),
+            );
+            return;
+          }
+          const { call_id: _c, action: _a, ...rest } = msg.payload ?? {};
+          await signalCall(
+            auth,
+            callId,
+            action as "offer" | "answer" | "ice" | "end" | "reject",
+            rest,
           );
-          const connectionId = me.rows[0]?.active_connection_id as string | undefined;
-          if (!connectionId) return;
-          const partner = await pool.query(
-            `SELECT user_a_id, user_b_id FROM connections WHERE id = $1 AND status = 'connected'`,
-            [connectionId],
-          );
-          const row = partner.rows[0];
-          if (!row) return;
-          const partnerId = row.user_a_id === auth.userId ? row.user_b_id : row.user_a_id;
-          hub.publishToUser(partnerId, wsEnvelope("typing", {
-            state: msg.type === "typing.start" ? "start" : "stop",
-            from_user_id: auth.userId,
-          }));
         }
       } catch {
         socket.send(
@@ -76,6 +96,7 @@ export async function wsRoutes(app: FastifyInstance) {
 
     socket.on("close", () => {
       hub.remove(auth.userId, auth.deviceId);
+      void setDevicePresence(auth.userId, auth.deviceId, "offline");
     });
   });
 }
