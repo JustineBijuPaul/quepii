@@ -81,6 +81,7 @@ echo "==> Uploading ${SIZE} bytes → ${USER_NAME}@${HOST}:${REMOTE_PATH}"
   sudo chown -R caddy:caddy /var/www/quepii
   sudo chmod 644 \"$REMOTE_PATH\"
 
+  # Ensure a downloads-only Quepii site exists. Never proxy other apps (e.g. MoodMango).
   CADDY=/etc/caddy/Caddyfile
   if ! sudo grep -q 'quepii.${HOST}.nip.io' \"\$CADDY\" 2>/dev/null; then
     sudo tee -a \"\$CADDY\" >/dev/null <<EOF
@@ -95,21 +96,13 @@ quepii.${HOST}.nip.io, quepii.${HOST}.sslip.io {
 		header Access-Control-Allow-Origin \"*\"
 	}
 
-	handle /api/* {
-		uri strip_prefix /api
-		reverse_proxy 127.0.0.1:3001
-	}
-
 	handle {
-		reverse_proxy 127.0.0.1:3000
+		respond \"Quepii — download the Android APK at /downloads/quepii.apk\" 200
 	}
 }
 EOF
     sudo caddy validate --config \"\$CADDY\"
-    sudo systemctl restart caddy || sudo systemctl reload caddy || true
-  else
-    # Config already present — still restart so new APK is visible after ACL/path changes
-    sudo systemctl restart caddy || true
+    sudo systemctl reload caddy || sudo systemctl restart caddy || true
   fi
 
   ls -lh \"$REMOTE_PATH\"
