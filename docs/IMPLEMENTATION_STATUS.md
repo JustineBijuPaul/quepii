@@ -1,7 +1,7 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-01  
-**Scope focus:** Modules 01–30 (Foundation → Background Jobs)
+**Scope focus:** Modules 01–35 (Foundation → Backup & DR)
 
 ## Current architecture
 
@@ -405,8 +405,20 @@ See `docs/MODULES_21_25.md`.
 
 ### Test evidence
 ```text
-pnpm --filter @quepii/api test:security  →  46/46 pass
+pnpm --filter @quepii/api test:security  →  50/50 pass
 ```
+
+## Modules 31–35 (Testing / Perf / CI / Infra / DR)
+
+| Module | Area | Status | Evidence | Tests | Findings | Remaining Work |
+| ------ | ---- | ------ | -------- | ----- | -------- | -------------- |
+| 31 | Testing & Quality | NEEDS_PERFECTION | `docs/TESTING_STRATEGY.md`; worker job-policy tests; sentinel 31–35 | security 50/50; worker 3/3 | Mobile/web E2E gaps | Playwright/Detox |
+| 32 | Performance & Reliability | PARTIAL | `scripts/perf/baseline.mjs`; measured P50/P95 | sync limit + ready tests | WS/load UNKNOWN at scale | Auth journey load |
+| 33 | CI/CD & Supply Chain | NEEDS_PERFECTION | hardened `ci.yml`; gitleaks; Dependabot; Fastify 5.12.2; Docker build OK | CI gates | Audit CVEs remaining; Trivy absent | Triage audit; SHA-pin actions |
+| 34 | Infrastructure & OCI | PARTIAL | `docs/OCI_INFRASTRUCTURE.md`; prod compose example; non-root images | container inspect | Terraform empty; OCI NSG UNKNOWN | Commit/apply IaC |
+| 35 | Backup & DR | NEEDS_PERFECTION | backup/restore scripts; drill RESTORE_OK 1s | restore verify | Object failover UNKNOWN | Scheduled OCI backups |
+
+See `docs/MODULES_31_35_IMPLEMENTATION_REPORT.md`.
 
 ## Later modules (not in this change)
 
@@ -417,7 +429,7 @@ pnpm --filter @quepii/api test:security  →  46/46 pass
 | Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
 | HttpOnly cookie session migration | Documented follow-up |
 | Certificate pinning with rotation | Deferred (ops) |
-| Modules 31–35 (Testing/Perf/CI/Infra/DR) | Out of scope for 26–30 |
+| Modules 36–42 (Admin/UX/A11y/Final) | Out of scope for 31–35 |
 
 ## Open decisions
 
@@ -430,6 +442,12 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/MODULES_16_20.md` — links/presence/push/calls/privacy
 - `docs/MODULES_21_25.md` — web/mobile/offline/block/realtime
 - `docs/MODULES_26_30_IMPLEMENTATION_REPORT.md` — API/backend/storage/obs/jobs
+- `docs/MODULES_31_35_IMPLEMENTATION_REPORT.md` — testing/perf/CI/infra/DR
+- `docs/TESTING_STRATEGY.md`
+- `docs/PERFORMANCE_RELIABILITY.md`
+- `docs/CI_CD_SECURITY.md`
+- `docs/OCI_INFRASTRUCTURE.md`
+- `docs/DISASTER_RECOVERY_RUNBOOK.md`
 - `docs/API_SECURITY.md`
 - `docs/BACKEND_SECURITY.md`
 - `docs/STORAGE_SECURITY.md`

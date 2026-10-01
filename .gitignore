@@ -47,6 +47,10 @@ apps/web/public/downloads/*.apk
 playwright-report/
 test-results/
 
+# Local backups / perf outputs (never commit dumps)
+.backups/
+.perf/
+
 # Misc
 tmp/
 .cache/

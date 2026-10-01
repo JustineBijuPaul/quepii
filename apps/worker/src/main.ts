@@ -2,12 +2,16 @@ import pg from "pg";
 import { Redis } from "ioredis";
 import { env } from "./env.js";
 import { deleteCiphertextObject } from "./storage.js";
+import {
+  MAX_JOB_ATTEMPTS,
+  STALE_RUNNING_MINUTES,
+  deletionBackoffSeconds,
+  isUnsafePushOutboxPayload,
+  shouldDeadLetter,
+} from "./job-policy.js";
 
 const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3, lazyConnect: true });
-
-const MAX_JOB_ATTEMPTS = 5;
-const STALE_RUNNING_MINUTES = 10;
 
 function log(event: string, fields: Record<string, unknown> = {}) {
   // Structured worker logs — never include plaintext / tokens / ciphertext
@@ -115,11 +119,7 @@ async function processPushOutbox() {
         token_fp?: string;
       };
       // Fail closed if unexpected plaintext sentinel patterns appear
-      if (
-        item.includes("QUEPII_PRIVATE") ||
-        item.includes("QUEPII_STORAGE_PRIVATE") ||
-        item.includes("QUEPII_LOCAL_PRIVATE")
-      ) {
+      if (isUnsafePushOutboxPayload(item)) {
         log("push_outbox_rejected", { reason: "sentinel_detected", token_fp: parsed.token_fp });
         continue;
       }
@@ -159,7 +159,7 @@ async function processDeletionJobs() {
     const job = await claimDeletionJob();
     if (!job) break;
 
-    if (job.attempts > MAX_JOB_ATTEMPTS) {
+    if (shouldDeadLetter(job.attempts)) {
       await pool.query(
         `UPDATE deletion_jobs SET status = 'failed', error = 'max_attempts', completed_at = now()
          WHERE id = $1`,
@@ -225,7 +225,7 @@ async function processDeletionJobs() {
       log("deletion_completed", { id: job.id });
     } catch (err) {
       // Exponential backoff with jitter (bounded); never embed secrets in error.
-      const backoffSec = Math.min(300, 2 ** Math.min(job.attempts, 8) + Math.floor(Math.random() * 10));
+      const backoffSec = deletionBackoffSeconds(job.attempts);
       await pool.query(
         `UPDATE deletion_jobs SET status = 'pending', error = $2,
            scheduled_at = now() + make_interval(secs => $3)

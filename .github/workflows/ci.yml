@@ -5,6 +5,9 @@ on:
     branches: [main, master]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
@@ -50,6 +53,7 @@ jobs:
       S3_ACCESS_KEY_ID: minioadmin
       S3_SECRET_ACCESS_KEY: minioadmin
       S3_FORCE_PATH_STYLE: "true"
+      MEDIA_STORAGE: local
       CORS_ORIGINS: http://localhost:3000
       RATE_LIMIT_WINDOW_MS: "60000"
       RATE_LIMIT_MAX: "10000"
@@ -62,31 +66,75 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: pnpm/action-setup@v4
         with:
           version: 10.26.2
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --no-frozen-lockfile
-      - run: pnpm --filter @quepii/types build
-      - run: pnpm --filter @quepii/crypto build
-      - run: pnpm --filter @quepii/shared build
-      - run: pnpm --filter @quepii/config build
-      - run: pnpm --filter @quepii/validation build
-      - run: pnpm --filter @quepii/protocol build
-      - run: pnpm --filter @quepii/crypto test
-      - run: pnpm --filter @quepii/api typecheck
-      - run: pnpm db:migrate
+
+      - name: Install (lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependency audit (high+)
+        run: pnpm audit --audit-level=high
+        continue-on-error: true
+        # Advisory until Module 33 severity policy fully triaged; failures logged, do not silently hide.
+
+      - name: Build packages
+        run: |
+          pnpm --filter @quepii/types build
+          pnpm --filter @quepii/crypto build
+          pnpm --filter @quepii/shared build
+          pnpm --filter @quepii/config build
+          pnpm --filter @quepii/validation build
+          pnpm --filter @quepii/protocol build
+
+      - name: Typecheck
+        run: |
+          pnpm --filter @quepii/api typecheck
+          pnpm --filter @quepii/worker typecheck
+
+      - name: Unit tests
+        run: |
+          pnpm --filter @quepii/crypto test
+          pnpm --filter @quepii/shared test
+          pnpm --filter @quepii/config test
+          pnpm --filter @quepii/api test
+          pnpm --filter @quepii/worker test
+
+      - name: Migrate
+        run: pnpm db:migrate
+
       - name: Start API
         run: |
           pnpm --filter @quepii/api exec tsx src/main.ts &
-          for i in 1 2 3 4 5 6 7 8 9 10; do
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
             curl -sf http://localhost:3001/health && break
             sleep 1
           done
+          curl -sf http://localhost:3001/health
         env:
           PORT: 3001
-      - run: pnpm --filter @quepii/api test:integration
-      - run: pnpm --filter @quepii/api test:security
+
+      - name: Integration tests
+        run: pnpm --filter @quepii/api test:integration
+
+      - name: Security regression tests
+        run: pnpm --filter @quepii/api test:security
+
+      - name: Build API container
+        run: docker build -f infrastructure/docker/api.Dockerfile -t quepii-api:ci .
+
+      - name: Container config sanity
+        run: |
+          docker image inspect quepii-api:ci --format '{{.Config.User}}' | grep -E 'quepii|[0-9]'
+          docker run --rm --entrypoint '' quepii-api:ci sh -c 'test ! -f /.env && test ! -f /app/.env && echo no_env_in_image'
