@@ -113,6 +113,35 @@ export class QuepiiClient {
     });
   }
 
+  /** Module 72 — always returns a generic success shape (anti-enumeration). */
+  requestPasswordReset(email: string) {
+    return this.request<{ sent: true; message: string; debug_token?: string }>(
+      "/v1/auth/password/forgot",
+      { method: "POST", body: JSON.stringify({ email }) },
+    );
+  }
+
+  confirmPasswordReset(token: string, new_password: string) {
+    return this.request<{
+      password_changed: true;
+      sessions_revoked: true;
+      e2ee_note: string;
+    }>("/v1/auth/password/reset", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    });
+  }
+
+  changePassword(current_password: string, new_password: string) {
+    return this.request<{ password_changed: true; sessions_revoked: true }>(
+      "/v1/auth/password/change",
+      {
+        method: "POST",
+        body: JSON.stringify({ current_password, new_password }),
+      },
+    );
+  }
+
   me() {
     return this.request<UserPublic>("/v1/me");
   }

@@ -225,6 +225,16 @@ export const changePasswordSchema = z.object({
   new_password: z.string().min(12).max(128),
 });
 
+/** Module 72 — account password recovery (not E2EE key recovery). */
+export const requestPasswordResetSchema = z.object({
+  email: emailSchema,
+});
+
+export const confirmPasswordResetSchema = z.object({
+  token: z.string().min(32).max(256),
+  new_password: z.string().min(12).max(128),
+});
+
 export const createReportSchema = z.object({
   reason: z.enum(["HARASSMENT", "SPAM", "IMPERSONATION", "SECURITY", "OTHER"]),
   details: z.string().max(2000).optional(),
@@ -241,6 +251,8 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
+export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;
 export type CreateMediaUploadInput = z.infer<typeof createMediaUploadSchema>;
 export type CompleteMediaUploadInput = z.infer<typeof completeMediaUploadSchema>;
 export type CreateSnapInput = z.infer<typeof createSnapSchema>;

@@ -57,6 +57,16 @@
               "pathPrefix": "/connect"
             },
             {
+              "scheme": "https",
+              "host": "quepii.app",
+              "pathPrefix": "/auth/reset"
+            },
+            {
+              "scheme": "https",
+              "host": "quepii.app",
+              "pathPrefix": "/auth/forgot"
+            },
+            {
               "scheme": "quepii",
               "host": "*"
             }

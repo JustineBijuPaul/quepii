@@ -1,13 +1,16 @@
-import { randomInt } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import argon2 from "argon2";
 import { AppError, ErrorCodes, newId, normalizeEmail } from "@quepii/shared";
 import type {
   ChangePasswordInput,
+  ConfirmPasswordResetInput,
   LoginInput,
   RegisterInput,
 } from "@quepii/validation";
 import { pool, withTransaction } from "../../infrastructure/db.js";
+import { redis } from "../../infrastructure/redis.js";
 import { env } from "../../config/env.js";
+import { sendEmail } from "../../infrastructure/email.js";
 import {
   decodeKeyMaterial,
   generateRefreshToken,
@@ -17,6 +20,16 @@ import {
 } from "../../shared/crypto-util.js";
 import { signAccessToken } from "./tokens.js";
 import { recordSecurityEvent } from "../security/events.js";
+
+const GENERIC_PASSWORD_RESET_MESSAGE =
+  "If an account matches the information provided, recovery instructions will be sent.";
+
+async function rateLimitPasswordReset(key: string, max = env.PASSWORD_RESET_RATE_LIMIT_MAX): Promise<boolean> {
+  const windowSec = Math.max(1, Math.ceil(env.PASSWORD_RESET_RATE_LIMIT_WINDOW_MS / 1000));
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, windowSec);
+  return count <= max;
+}
 
 function toPublicUser(row: {
   id: string;
@@ -481,4 +494,189 @@ export async function changePassword(
   });
 
   return { password_changed: true as const, sessions_revoked: true as const };
+}
+
+/**
+ * Module 72 — password recovery request.
+ *
+ * Account password recovery ≠ E2EE private-key recovery.
+ * Always returns a generic response (anti-enumeration).
+ * Tokens are hashed at rest; plaintext never logged.
+ */
+export async function requestPasswordReset(
+  emailRaw: string,
+  meta?: { ip?: string },
+) {
+  const email = normalizeEmail(emailRaw);
+  const generic = {
+    sent: true as const,
+    message: GENERIC_PASSWORD_RESET_MESSAGE,
+  };
+
+  const emailOk = await rateLimitPasswordReset(`rl:pwreset:email:${email}`);
+  // IP bucket is intentionally looser than per-email (shared NAT / CI).
+  const ipOk = meta?.ip
+    ? await rateLimitPasswordReset(
+        `rl:pwreset:ip:${hashIp(meta.ip)}`,
+        Math.max(env.PASSWORD_RESET_RATE_LIMIT_MAX * 6, 30),
+      )
+    : true;
+  if (!emailOk || !ipOk) {
+    // Same shape — do not reveal rate-limit differences that enable enumeration.
+    return generic;
+  }
+
+  const user = await pool.query(
+    `SELECT id FROM users
+     WHERE email_normalized = $1 AND deleted_at IS NULL AND status = 'active'`,
+    [email],
+  );
+
+  if (!user.rows[0]) {
+    // Constant-ish work: cheap sleep avoided; rely on uniform response + rate limits.
+    return generic;
+  }
+
+  const userId = user.rows[0].id as string;
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = hashToken(token);
+  const expiresAt = new Date(Date.now() + env.PASSWORD_RESET_TTL_SECONDS * 1000);
+
+  // Invalidate prior unused recover tokens for this destination.
+  await pool.query(
+    `UPDATE auth_verifications SET consumed_at = now()
+     WHERE destination_normalized = $1 AND purpose = 'recover' AND consumed_at IS NULL`,
+    [email],
+  );
+
+  await pool.query(
+    `INSERT INTO auth_verifications (
+      id, channel, destination_normalized, code_hash, purpose, expires_at
+    ) VALUES ($1,'email',$2,$3,'recover',$4)`,
+    [newId(), email, tokenHash, expiresAt],
+  );
+
+  await recordSecurityEvent(userId, null, "auth.password_reset_requested", {});
+
+  const resetUrl = new URL("/auth/reset", env.APP_URL);
+  resetUrl.searchParams.set("token", token);
+
+  await sendEmail({
+    to: email,
+    subject: "Reset your Quepii password",
+    purpose: "password_reset",
+    text: [
+      "A password reset was requested for your Quepii account.",
+      "",
+      "If you made this request, open the link below. It expires soon and can be used once:",
+      resetUrl.toString(),
+      "",
+      "If you did not request this, you can ignore this message. Your password will not change.",
+      "",
+      "Note: Resetting your account password does not recover end-to-end encryption keys.",
+      "Encrypted conversation history on other devices is unaffected; this device will need to sign in again.",
+    ].join("\n"),
+  });
+
+  // Never expose tokens in staging/production.
+  if (!env.isProductionLike) {
+    return { ...generic, debug_token: token };
+  }
+  return generic;
+}
+
+/**
+ * Module 72 — confirm password reset with one-time token.
+ * Revokes all sessions. Does not touch E2EE client key material.
+ */
+export async function confirmPasswordReset(input: ConfirmPasswordResetInput) {
+  const tokenHash = hashToken(input.token);
+  const rlKey = `rl:pwreset:verify:${tokenHash.slice(0, 16)}`;
+  const verifyOk = await rateLimitPasswordReset(rlKey);
+  if (!verifyOk) {
+    throw new AppError(ErrorCodes.RATE_LIMITED, "Too many reset attempts. Try later.", 429);
+  }
+
+  const invalid = new AppError(
+    ErrorCodes.VALIDATION_ERROR,
+    "Reset link is invalid or expired.",
+    400,
+  );
+
+  // Hash outside the DB transaction to avoid holding row locks during argon2.
+  const passwordHash = await argon2.hash(input.new_password, { type: argon2.argon2id });
+
+  const result = await withTransaction(async (client) => {
+    const row = await client.query(
+      `SELECT * FROM auth_verifications
+       WHERE code_hash = $1 AND purpose = 'recover' AND consumed_at IS NULL
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [tokenHash],
+    );
+    const verification = row.rows[0];
+    if (!verification) throw invalid;
+    const expiresAt = new Date(verification.expires_at);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() < Date.now()) throw invalid;
+    if (verification.attempts >= 5) throw invalid;
+
+    await client.query(
+      `UPDATE auth_verifications SET attempts = attempts + 1, consumed_at = now() WHERE id = $1`,
+      [verification.id],
+    );
+
+    const userRow = await client.query(
+      `SELECT id FROM users
+       WHERE email_normalized = $1 AND deleted_at IS NULL AND status = 'active'
+       FOR UPDATE`,
+      [verification.destination_normalized],
+    );
+    const user = userRow.rows[0];
+    if (!user) throw invalid;
+
+    await client.query(
+      `UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1`,
+      [user.id, passwordHash],
+    );
+    await client.query(
+      `UPDATE sessions SET revoked_at = now()
+       WHERE user_id = $1 AND revoked_at IS NULL`,
+      [user.id],
+    );
+    await client.query(
+      `UPDATE auth_verifications SET consumed_at = now()
+       WHERE destination_normalized = $1 AND purpose = 'recover' AND consumed_at IS NULL`,
+      [verification.destination_normalized],
+    );
+
+    return {
+      userId: user.id as string,
+      email: verification.destination_normalized as string,
+    };
+  });
+
+  await recordSecurityEvent(result.userId, null, "auth.password_reset_completed", {
+    sessions_revoked: true,
+    e2ee_keys_untouched: true,
+  });
+
+  void sendEmail({
+    to: result.email,
+    subject: "Your Quepii password was changed",
+    purpose: "password_changed",
+    text: [
+      "Your Quepii account password was changed using a recovery link.",
+      "All existing sessions were signed out.",
+      "If you did not do this, contact support and secure your email account.",
+      "Your end-to-end encryption keys on devices were not uploaded or changed by this reset.",
+    ].join("\n"),
+  }).catch(() => undefined);
+
+  return {
+    password_changed: true as const,
+    sessions_revoked: true as const,
+    e2ee_note:
+      "Account password recovery does not restore E2EE private keys. Re-authenticate on each device; existing durable crypto sessions on those devices remain local.",
+  };
 }

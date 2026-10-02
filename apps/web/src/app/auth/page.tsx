@@ -178,6 +178,19 @@ export default function AuthPage() {
         >
           {mode === "register" ? "Already have an account? Sign in" : "Need an account? Register"}
         </button>
+        {mode === "login" ? (
+          <a
+            href="/auth/forgot"
+            style={{
+              display: "block",
+              marginTop: "0.75rem",
+              color: "var(--qp-ink-muted)",
+              fontSize: "0.9rem",
+            }}
+          >
+            Forgot password?
+          </a>
+        ) : null}
         <ApkDownloadCard />
       </Panel>
     </main>

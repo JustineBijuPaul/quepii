@@ -74,6 +74,11 @@ services:
     container_name: quepii-coturn
     restart: unless-stopped
     network_mode: host
+    # HMAC shared secret must match API TURN_CREDENTIAL (never baked into clients).
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${TURN_CREDENTIAL:-dev-turn-hmac-secret-change-me-32b}
     volumes:
       - ./infrastructure/docker/coturn.conf:/etc/coturn/turnserver.conf:ro
     profiles:

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { pool } from "../../infrastructure/db.js";
 import { redis } from "../../infrastructure/redis.js";
 import { hub } from "../../ws/hub.js";
+import { turnMetricsSnapshot } from "../calls/metrics.js";
 
 const startedAt = Date.now();
 
@@ -45,6 +46,7 @@ export async function healthRoutes(app: FastifyInstance) {
       ws_local_connections: hub.connectedCount(),
       push_outbox_depth: pushDepth,
       node_memory_rss: process.memoryUsage().rss,
+      turn: turnMetricsSnapshot(),
     };
   });
 }

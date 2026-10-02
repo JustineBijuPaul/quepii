@@ -46,9 +46,42 @@ const envSchema = z.object({
   REQUIRE_EMAIL_VERIFICATION: z.enum(["true", "false", "1", "0"]).optional(),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   STUN_URLS: z.string().optional(),
+  /** Comma-separated TURN URIs (turn:/turns:). Empty = STUN-only. */
   TURN_URLS: z.string().optional(),
+  /**
+   * Static TURN username — development/test only.
+   * Production must use HMAC ephemeral credentials (TURN_CREDENTIAL as shared secret).
+   */
   TURN_USERNAME: z.string().optional(),
+  /** coturn shared secret (HMAC) or, in local-only static mode, the static password. */
   TURN_CREDENTIAL: z.string().optional(),
+  /** Ephemeral TURN credential TTL (seconds). coturn REST/HMAC expiry. */
+  TURN_CREDENTIAL_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  /** Max TURN credential issuances per user per window (abuse control). */
+  TURN_CREDENTIAL_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  TURN_CREDENTIAL_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  /** Allow static TURN_USERNAME+TURN_CREDENTIAL in non-production only. */
+  TURN_ALLOW_STATIC_CREDENTIALS: z
+    .enum(["true", "false", "1", "0"])
+    .optional()
+    .transform((v) => v === "true" || v === "1"),
+  CALLING_MAX_CALL_DURATION_SECONDS: z.coerce.number().int().positive().default(7_200),
+  CALLING_ICE_GATHERING_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  CALLING_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+  /** Password reset token TTL (seconds). */
+  PASSWORD_RESET_TTL_SECONDS: z.coerce.number().int().positive().default(3_600),
+  /** Max password-recovery requests per email/IP window. */
+  PASSWORD_RESET_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
+  PASSWORD_RESET_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3_600_000),
+  /**
+   * Email delivery mode:
+   * - console: log outbound mail (local/test) — never logs recovery tokens in production-like
+   * - noop: record intent only (no delivery)
+   * - smtp: reserved; requires EMAIL_SMTP_* (not yet wired — marks delivery NOT VERIFIED)
+   */
+  EMAIL_DELIVERY_MODE: z.enum(["console", "noop", "smtp"]).default("console"),
+  EMAIL_FROM: z.string().optional(),
+  EMAIL_SMTP_URL: z.string().optional(),
 });
 
 export type AppConfig = Omit<z.infer<typeof envSchema>, "REQUIRE_EMAIL_VERIFICATION"> & {
@@ -89,6 +122,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
     if (data.LOG_LEVEL === "debug" || data.LOG_LEVEL === "trace") {
       throw new Error("Production/staging LOG_LEVEL must not be debug/trace");
+    }
+    const turnUrls = (data.TURN_URLS ?? "").trim();
+    if (turnUrls) {
+      if (!data.TURN_CREDENTIAL || data.TURN_CREDENTIAL.length < 32) {
+        throw new Error(
+          "Production/staging TURN_URLS requires TURN_CREDENTIAL (HMAC shared secret, ≥32 chars)",
+        );
+      }
+      if (data.TURN_USERNAME) {
+        throw new Error(
+          "Production/staging must not use static TURN_USERNAME — use ephemeral HMAC credentials only",
+        );
+      }
+      if (data.TURN_ALLOW_STATIC_CREDENTIALS) {
+        throw new Error("Production/staging TURN_ALLOW_STATIC_CREDENTIALS must be false");
+      }
+    }
+    if (data.EMAIL_DELIVERY_MODE === "smtp" && !data.EMAIL_SMTP_URL) {
+      throw new Error("EMAIL_DELIVERY_MODE=smtp requires EMAIL_SMTP_URL");
     }
   }
 

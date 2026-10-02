@@ -90,7 +90,19 @@ function DeepLinkAndSessionBridge() {
     async function handleUrl(url: string | null) {
       if (!url) return;
       const parsed = parseSafeDeepLink(url);
-      if (!parsed.ok || parsed.kind !== "connect") return;
+      if (!parsed.ok) return;
+      if (parsed.kind === "password_forgot") {
+        router.replace("/auth?mode=forgot" as never);
+        return;
+      }
+      if (parsed.kind === "password_reset") {
+        const q = parsed.token
+          ? `?mode=reset&token=${encodeURIComponent(parsed.token)}`
+          : "?mode=reset";
+        router.replace(`/auth${q}` as never);
+        return;
+      }
+      if (parsed.kind !== "connect") return;
       if (parsed.token) await setPendingInviteToken(parsed.token);
       const authed = await getAccessToken();
       if (!authed) {
