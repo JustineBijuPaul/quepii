@@ -31,6 +31,20 @@ infrastructure/
 docs/
 ```
 
+## Branching
+
+| Branch | Role |
+| ------ | ---- |
+| `dev` | Default. All day-to-day development and Dependabot PRs. |
+| `main` | Stable. Merge from `dev` only when CI is green and the change is ready. |
+
+```bash
+git checkout dev
+# …work, commit, push…
+# when ready:
+git checkout main && git merge --ff-only dev && git push origin main
+```
+
 ## Development setup
 
 Requirements: Node 22+, pnpm 10+, Docker.

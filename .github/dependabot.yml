@@ -1,7 +1,9 @@
 version: 2
 updates:
+  # Dependency PRs target `dev` — promote to `main` after CI is green.
   - package-ecosystem: npm
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
@@ -16,6 +18,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: "/"
+    target-branch: "dev"
     schedule:
       interval: weekly
     labels:
@@ -24,6 +27,7 @@ updates:
 
   - package-ecosystem: docker
     directory: "/infrastructure/docker"
+    target-branch: "dev"
     schedule:
       interval: monthly
     labels:
