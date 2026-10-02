@@ -547,6 +547,18 @@ See `docs/MODULES_83_87_IMPLEMENTATION_REPORT.md`.
 
 See `docs/MODULES_88_92_IMPLEMENTATION_REPORT.md`.
 
+## Modules 93–97 (Journeys / State / Contracts / A11y / Mobile Acceptance)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 93 | E2E user journeys | PARTIAL | `tests/e2e/modules-93-journeys.test.ts` + matrix | e2e 9/9 | Device/UI cross-platform |
+| 94 | Frontend state audit | PARTIAL | auth transitions; state matrix | auth-state 3/3 | Centralize remaining UI flags |
+| 95 | API↔frontend contracts | PARTIAL | contract suite + matrix | contract 6/6 | OpenAPI drift gate |
+| 96 | Accessibility | PARTIAL | `a11y:selftest` in CI | A11Y_SELFTEST_OK | VoiceOver/TalkBack manual |
+| 97 | Mobile production acceptance | NOT VERIFIED | checklist doc; API evidence only | typecheck | Physical devices / store |
+
+See `docs/MODULES_93_97_IMPLEMENTATION_REPORT.md`.
+
 ## Later / blocked
 
 | Feature | Status |

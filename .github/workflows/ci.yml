@@ -160,6 +160,9 @@ jobs:
       - name: Client performance budgets
         run: pnpm perf:client-budgets
 
+      - name: Accessibility static self-test
+        run: pnpm a11y:selftest
+
       - name: Migrate
         run: pnpm db:migrate
 
@@ -182,6 +185,9 @@ jobs:
 
       - name: API E2E journeys (smoke)
         run: pnpm --filter @quepii/api test:e2e
+
+      - name: API ↔ frontend contract tests
+        run: pnpm --filter @quepii/api test:contract
 
       - name: Build API container
         run: docker build -f infrastructure/docker/api.Dockerfile -t "quepii-api:${GITHUB_SHA}" .

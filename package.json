@@ -29,6 +29,8 @@
     "security:sbom": "bash scripts/ci/sbom.sh",
     "observability:alert-selftest": "node scripts/observability/alert-selftest.mjs",
     "test:e2e": "pnpm --filter @quepii/api test:e2e",
+    "test:contract": "pnpm --filter @quepii/api test:contract",
+    "a11y:selftest": "node scripts/a11y/web-a11y-selftest.mjs",
     "backup:pg": "bash scripts/backup/pg-backup.sh",
     "backup:restore-verify": "bash scripts/backup/pg-restore-verify.sh",
     "secrets:inventory": "bash scripts/secrets/inventory.sh",
