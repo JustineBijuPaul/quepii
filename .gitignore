@@ -39,6 +39,7 @@ apps/mobile/android/
 apps/mobile/.expo/
 apps/mobile/*.jks
 apps/mobile/*.keystore
+.signing/
 dist/
 apps/web/public/downloads/*.apk
 !apps/web/public/downloads/.gitkeep

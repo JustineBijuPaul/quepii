@@ -47,7 +47,13 @@ if [[ ! -f "$KEY" ]]; then
   echo "Set OCI_SSH_KEY_FILE to a key path, or OCI_SSH_KEY to PEM contents." >&2
   exit 1
 fi
-chmod 600 "$KEY" || true
+# Shared/NTFS mounts often force 0777; OpenSSH rejects that — copy to a strict temp key.
+if [[ "$(stat -c '%a' "$KEY" 2>/dev/null || echo 777)" != "600" ]]; then
+  TMP_KEY="$(mktemp)"
+  cp "$KEY" "$TMP_KEY"
+  chmod 600 "$TMP_KEY"
+  KEY="$TMP_KEY"
+fi
 # Fail fast with a clear error if the secret PEM is corrupted.
 if ! ssh-keygen -y -f "$KEY" >/dev/null 2>&1; then
   echo "SSH key is unreadable/corrupt (check OCI_SSH_KEY secret formatting)." >&2
@@ -80,33 +86,24 @@ echo "==> Uploading ${SIZE} bytes → ${USER_NAME}@${HOST}:${REMOTE_PATH}"
   sudo mv \"\$HOME/${STAGING}\" \"$REMOTE_PATH\"
   sudo chown -R caddy:caddy /var/www/quepii
   sudo chmod 644 \"$REMOTE_PATH\"
-
-  # Ensure a downloads-only Quepii site exists. Never proxy other apps (e.g. MoodMango).
-  CADDY=/etc/caddy/Caddyfile
-  if ! sudo grep -q 'quepii.${HOST}.nip.io' \"\$CADDY\" 2>/dev/null; then
-    sudo tee -a \"\$CADDY\" >/dev/null <<EOF
-
-quepii.${HOST}.nip.io, quepii.${HOST}.sslip.io {
-	encode gzip
-
-	handle_path /downloads/* {
-		root * /var/www/quepii/downloads
-		file_server
-		header Content-Disposition \"attachment\"
-		header Access-Control-Allow-Origin \"*\"
-	}
-
-	handle {
-		respond \"Quepii — download the Android APK at /downloads/quepii.apk\" 200
-	}
-}
-EOF
-    sudo caddy validate --config \"\$CADDY\"
-    sudo systemctl reload caddy || sudo systemctl restart caddy || true
-  fi
-
   ls -lh \"$REMOTE_PATH\"
 "
+
+# Sync edge Caddyfile (APK path must not be gzip-encoded). Dedicated VM → replace whole file.
+CADDY_SRC="$ROOT/infrastructure/caddy/quepii.Caddyfile"
+if [[ -f "$CADDY_SRC" ]]; then
+  TMP_CADDY="$(mktemp)"
+  sed "s/HOST_IP/${HOST}/g" "$CADDY_SRC" > "$TMP_CADDY"
+  "${SCP[@]}" "$TMP_CADDY" "${USER_NAME}@${HOST}:~/quepii.Caddyfile"
+  rm -f "$TMP_CADDY"
+  "${SSH[@]}" "set -e
+    sudo mv \$HOME/quepii.Caddyfile /etc/caddy/Caddyfile
+    sudo chown root:root /etc/caddy/Caddyfile
+    sudo chmod 644 /etc/caddy/Caddyfile
+    sudo caddy validate --config /etc/caddy/Caddyfile
+    sudo systemctl reload caddy || sudo systemctl restart caddy
+  "
+fi
 
 echo "==> Published: https://${PUBLIC_HOST}/downloads/quepii.apk"
 "${SSH[@]}" "curl -sI --max-time 20 https://${PUBLIC_HOST}/downloads/quepii.apk | head -15" || true

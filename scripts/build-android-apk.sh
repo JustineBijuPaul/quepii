@@ -89,12 +89,16 @@ npm install --legacy-peer-deps --no-fund --no-audit
 echo "==> expo prebuild"
 npx expo prebuild --platform android
 
+# Persist signing key across rebuilds — regenerating breaks upgrades ("package invalid").
+SIGNING_DIR="$ROOT/.signing"
+mkdir -p "$SIGNING_DIR"
+PERSISTED_KEYSTORE="$SIGNING_DIR/quepii-release.keystore"
 KEYSTORE="$STAGE/android/app/quepii-release.keystore"
-if [[ ! -f "$KEYSTORE" ]]; then
-  echo "==> generating release keystore"
+if [[ ! -f "$PERSISTED_KEYSTORE" ]]; then
+  echo "==> generating persisted release keystore at .signing/"
   keytool -genkeypair -v \
     -storetype PKCS12 \
-    -keystore "$KEYSTORE" \
+    -keystore "$PERSISTED_KEYSTORE" \
     -alias quepii \
     -keyalg RSA \
     -keysize 2048 \
@@ -103,6 +107,7 @@ if [[ ! -f "$KEYSTORE" ]]; then
     -keypass quepii-release \
     -dname "CN=Quepii, OU=Mobile, O=Quepii, L=Internet, ST=NA, C=US"
 fi
+cp -f "$PERSISTED_KEYSTORE" "$KEYSTORE"
 
 GRADLE_PROPS="$STAGE/android/gradle.properties"
 if ! grep -q 'QUEPII_UPLOAD_STORE_FILE' "$GRADLE_PROPS" 2>/dev/null; then

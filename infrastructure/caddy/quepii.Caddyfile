@@ -2,21 +2,24 @@
 # Replace HOST_IP if deploying elsewhere. TLS via Let's Encrypt (nip.io / sslip.io).
 
 quepii.HOST_IP.nip.io, quepii.HOST_IP.sslip.io {
-	encode gzip
-
+	# APK downloads: never gzip — Android installers reject mangled packages.
 	handle_path /downloads/* {
 		root * /var/www/quepii/downloads
 		file_server
 		header Content-Disposition "attachment"
+		header Content-Type "application/vnd.android.package-archive"
 		header Access-Control-Allow-Origin "*"
+		header Cache-Control "no-cache"
 	}
 
 	# Strip /api → Fastify root (/health, /v1/..., /v1/ws)
 	handle_path /api/* {
+		encode gzip
 		reverse_proxy 127.0.0.1:3001
 	}
 
 	handle {
+		encode gzip
 		reverse_proxy 127.0.0.1:3000
 	}
 }
