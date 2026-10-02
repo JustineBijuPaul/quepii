@@ -26,7 +26,8 @@ Deploy script: `scripts/deploy-oci.sh`
    - TCP **22** (admin SSH)
    - TCP **80** (HTTP ACME + redirect)
    - TCP **443** (HTTPS)
-3. SSH key matching `.ssh/ssh-key-2026-10-01.key` / `~/.ssh/quepii_oci_rsa`.
+3. SSH key matching `.ssh/ssh-key-2026-10-01.key` / `~/.ssh/quepii_oci_rsa`.  
+4. Host iptables: Ubuntu OCI images often **REJECT** all non-SSH traffic. `deploy-oci.sh` opens 80/443 and persists via `netfilter-persistent`.
 
 ## Deploy from laptop
 

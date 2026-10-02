@@ -123,27 +123,38 @@ EOF
   fi
 "
 
-echo "==> 5/7 Start stack + migrate"
+echo "==> 5/7 Open host firewall 80/443 + migrate + start stack"
 "${SSH[@]}" "set -e
+  # OCI Ubuntu default iptables REJECT all except SSH — open HTTP/S for Caddy/ACME.
+  sudo iptables -C INPUT -p tcp --dport 80 -j ACCEPT 2>/dev/null || sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
+  sudo iptables -C INPUT -p tcp --dport 443 -j ACCEPT 2>/dev/null || sudo iptables -I INPUT -p tcp --dport 443 -j ACCEPT
+  if command -v netfilter-persistent >/dev/null; then sudo netfilter-persistent save || true; fi
+
   cd ${REMOTE_DIR}
-  # newgrp not available non-interactively; use sudo docker if needed
   DOCKER=docker
   if ! docker info >/dev/null 2>&1; then DOCKER='sudo docker'; fi
-  \$DOCKER compose -f docker-compose.oci.yml --env-file .env up -d
+  \$DOCKER compose -f docker-compose.oci.yml --env-file .env up -d postgres redis
   for i in \$(seq 1 40); do
+    \$DOCKER compose -f docker-compose.oci.yml --env-file .env ps | grep -q healthy && break
+    sleep 2
+  done
+  # Migrate before API boots (admin bootstrap requires admin_accounts).
+  PG_PASS=\$(grep ^POSTGRES_PASSWORD= .env | cut -d= -f2-)
+  \$DOCKER compose -f docker-compose.oci.yml --env-file .env run --rm --no-deps \
+    -e DATABASE_URL=postgresql://quepii:\${PG_PASS}@postgres:5432/quepii \
+    api node apps/api/dist/infrastructure/migrate.js
+  \$DOCKER compose -f docker-compose.oci.yml --env-file .env up -d
+  for i in \$(seq 1 50); do
     if curl -sf http://127.0.0.1:3001/health >/dev/null; then break; fi
     sleep 3
   done
   curl -sf http://127.0.0.1:3001/health
-  \$DOCKER compose -f docker-compose.oci.yml --env-file .env exec -T api \
-    node apps/api/dist/infrastructure/migrate.js
 "
 
 echo "==> 6/7 Configure Caddy"
 "${SSH[@]}" "set -e
   HOST_IP=${HOST}
   sudo sed \"s/HOST_IP/\${HOST_IP}/g\" ${REMOTE_DIR}/quepii.Caddyfile | sudo tee /etc/caddy/Caddyfile >/dev/null
-  # Keep any other sites? This host is dedicated — single Caddyfile is OK.
   sudo caddy validate --config /etc/caddy/Caddyfile
   sudo systemctl enable caddy
   sudo systemctl restart caddy
