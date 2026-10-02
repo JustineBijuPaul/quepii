@@ -23,6 +23,7 @@
     "perf:baseline": "node scripts/perf/baseline.mjs",
     "backup:pg": "bash scripts/backup/pg-backup.sh",
     "backup:restore-verify": "bash scripts/backup/pg-restore-verify.sh",
+    "secrets:inventory": "bash scripts/secrets/inventory.sh",
     "smoke": "node scripts/smoke/production-smoke.mjs",
     "smoke:full": "SMOKE_ALLOW_REGISTER=1 node scripts/smoke/production-smoke.mjs",
     "db:migrate": "pnpm --filter @quepii/api db:migrate",

@@ -5,6 +5,7 @@ import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
 import { randomUUID } from "node:crypto";
 import { env } from "./config/env.js";
+import { secretsProviderMode } from "./infrastructure/secrets.js";
 import { connectRedis } from "./infrastructure/redis.js";
 import { pool } from "./infrastructure/db.js";
 import { authRoutes } from "./modules/auth/routes.js";
@@ -134,7 +135,13 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 3001);
   await app.listen({ port, host: "0.0.0.0" });
-  app.log.info(`Quepii API listening on :${port}`);
+  app.log.info(
+    {
+      secrets_provider: secretsProviderMode(),
+      media_storage: env.MEDIA_STORAGE,
+    },
+    `Quepii API listening on :${port}`,
+  );
 
   const shutdown = async () => {
     await hub.stop();

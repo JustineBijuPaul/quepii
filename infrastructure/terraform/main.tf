@@ -12,6 +12,27 @@
  * Apply against production only after inventory + plan review.
  */
 
+variable "enable_network_resources" {
+  type        = bool
+  description = "Create OCI VCN/subnet/NSG resources. Keep false until inventory/import is complete."
+  default     = false
+}
+
+variable "enable_iam_resources" {
+  type    = bool
+  default = false
+}
+
+variable "enable_vault_resources" {
+  type    = bool
+  default = false
+}
+
+variable "enable_data_resources" {
+  type    = bool
+  default = false
+}
+
 module "network" {
   source = "./modules/network"
 
@@ -20,10 +41,29 @@ module "network" {
   enable_resources = var.enable_network_resources
 }
 
-variable "enable_network_resources" {
-  type        = bool
-  description = "Create OCI VCN/subnet/NSG resources. Keep false until inventory/import is complete."
-  default     = false
+module "iam" {
+  source = "./modules/iam"
+
+  compartment_ocid = var.compartment_ocid
+  tenancy_ocid     = var.tenancy_ocid
+  environment      = var.environment
+  enable_resources = var.enable_iam_resources
+}
+
+module "vault" {
+  source = "./modules/vault"
+
+  compartment_ocid = var.compartment_ocid
+  environment      = var.environment
+  enable_resources = var.enable_vault_resources
+}
+
+module "data_services" {
+  source = "./modules/data_services"
+
+  compartment_ocid = var.compartment_ocid
+  environment      = var.environment
+  enable_resources = var.enable_data_resources
 }
 
 output "architecture" {
@@ -43,6 +83,9 @@ output "architecture" {
       "web 127.0.0.1:3000",
     ]
     network_module = module.network.network_intent
+    iam            = module.iam.identity_inventory
+    vault          = module.vault.secret_catalog
+    data_services  = module.data_services.data_services_intent
   }
 }
 
