@@ -77,6 +77,20 @@
         }
       ],
       [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Quepii uses Face ID to unlock the app."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#3ecf8e",
+          "defaultChannel": "quepii-default"
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {

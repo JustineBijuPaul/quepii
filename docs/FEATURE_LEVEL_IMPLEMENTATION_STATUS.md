@@ -60,13 +60,13 @@
 | 11 | Sync | PARTIAL | Offline flush **BROKEN** |
 | 12 | Media | PARTIAL | Thumbnail gen; OCI bucket |
 | 13 | Voice notes | PARTIAL | Playback/waveform; demo recorder |
-| 14 | Stickers/reactions | PARTIAL | Custom stickers; reaction UI |
-| 15 | Snaps | IMPLEMENTED | Push notify; screenshot |
+| 14 | Stickers/reactions | PARTIAL | Mobile UI done (53); custom packs; web reactions |
+| 15 | Snaps | IMPLEMENTED | Mobile open (54); push notify; screenshot honesty |
 | 16 | Social links | IMPLEMENTED | OG fetch intentionally absent |
 | 17 | Presence | PARTIAL | Last-seen product; KEYS |
-| 18 | Notifications | PARTIAL | FCM/APNs/WebPush adapters |
+| 18 | Notifications | PARTIAL | Mobile register (55); FCM/APNs adapters |
 | 19 | Calling | PARTIAL | Client WebRTC **NOT IMPLEMENTED** |
-| 20 | Privacy | PARTIAL | Biometrics; FLAG_SECURE |
+| 20 | Privacy | PARTIAL | Biometrics + shield (56–57); device E2E |
 | 21 | Web security | PARTIAL | HttpOnly cookies; CSP inline |
 | 22 | Mobile security | PARTIAL | Pinning; FLAG_SECURE; iOS |
 | 23 | Offline | BROKEN/PARTIAL | Flush never wired; mobile absent |
@@ -761,7 +761,8 @@ Offline enqueue → flushOutbox wiring → reconnect sync → multi-device relia
 13. FCM/APNs/WebPush  
 14. WebRTC client + prod TURN  
 15. ~~Mobile chat/connect/offline~~ — Modules 48–52 (2026-10-02); device E2E remaining  
-16. Password reset; avatar; reactions UI; voice playback  
+15b. ~~Mobile stickers/snaps/push/lock/shield~~ — Modules 53–57 (2026-10-02); FCM/APNs + device E2E remaining  
+16. Password reset; avatar; web reactions UI; voice playback  
 
 ### Phase E — Hardening
 17. axe/Lighthouse CI; CSP nonces; SBOM/Trivy; ESLint; KEYS removal  

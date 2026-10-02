@@ -266,6 +266,28 @@ export class QuepiiClient {
     );
   }
 
+  listSnaps() {
+    return this.request<{
+      snaps: Array<{
+        snap_id: string;
+        message_id: string;
+        media_id: string;
+        conversation_id: string;
+        expires_at: string | null;
+        view_once: boolean;
+        opened_at: string | null;
+        status?: string;
+      }>;
+    }>("/v1/snaps");
+  }
+
+  deleteSnap(snapId: string) {
+    return this.request<{ deleted: boolean }>(`/v1/snaps/${snapId}`, {
+      method: "DELETE",
+      body: "{}",
+    });
+  }
+
   sendMessage(envelope: Omit<MessageEnvelope, "version" | "created_at" | "sender_device_id"> & {
     protocol_version?: number;
     idempotency_key?: string;

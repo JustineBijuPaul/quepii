@@ -29,6 +29,7 @@ import { userFacingMessage } from "../src/lib/user-facing-error";
 import { AsyncStateBanner } from "../src/components/AsyncStateBanner";
 import { colors } from "../src/theme";
 import { hrefForBoot, resolveBootRoute } from "../src/lib/bootstrap";
+import { registerPushAfterAuth } from "../src/lib/notifications";
 
 /**
  * Module 48 — Registration / login with durable device keys + secure tokens.
@@ -86,6 +87,7 @@ export default function AuthScreen() {
       });
       await bindDeviceId(result.device.id);
       await setSession(result.session.access_token, result.session.refresh_token);
+      void registerPushAfterAuth();
 
       const pending = await getPendingInviteToken();
       if (pending) {

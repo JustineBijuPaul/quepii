@@ -50,10 +50,20 @@ import {
 } from "../src/lib/user-facing-error";
 import type { UiDelivery } from "../src/lib/sync-state";
 import { AsyncStateBanner } from "../src/components/AsyncStateBanner";
+import { StickerPicker } from "../src/components/StickerPicker";
+import { ReactionBar } from "../src/components/ReactionBar";
+import { SnapViewer } from "../src/components/SnapViewer";
+import {
+  parseReactionPayload,
+  parseStickerKey,
+  reactionsForMessage,
+  stickerLabel,
+} from "../src/lib/sticker-assets";
+import { setScreenshotProtection } from "../src/lib/app-lock";
 import { colors } from "../src/theme";
 
 /**
- * Modules 50–52 — Mobile chat with E2EE, outbox, sync, media, voice notes.
+ * Modules 50–54 — Chat + stickers/reactions/snaps (E2EE + outbox).
  */
 export default function ChatScreen() {
   const router = useRouter();
@@ -78,6 +88,14 @@ export default function ChatScreen() {
     bytes: Uint8Array;
     mime: string;
     name: string;
+    asSnap?: boolean;
+  } | null>(null);
+  const [stickerOpen, setStickerOpen] = useState(false);
+  const [reactTarget, setReactTarget] = useState<string | null>(null);
+  const [snapView, setSnapView] = useState<{
+    snapId: string;
+    mediaKey: string;
+    nonce: string;
   } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const messagesRef = useRef(messages);
@@ -97,6 +115,13 @@ export default function ChatScreen() {
     } finally {
       setSyncing(false);
     }
+  }, []);
+
+  useEffect(() => {
+    void setScreenshotProtection(true);
+    return () => {
+      void setScreenshotProtection(false);
+    };
   }, []);
 
   useEffect(() => {
@@ -340,7 +365,7 @@ export default function ChatScreen() {
     }
   }
 
-  async function pickMedia() {
+  async function pickMedia(asSnap = false) {
     setError(null);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
@@ -348,7 +373,9 @@ export default function ChatScreen() {
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      mediaTypes: asSnap
+        ? ImagePicker.MediaTypeOptions.Images
+        : ImagePicker.MediaTypeOptions.All,
       quality: 0.85,
     });
     if (result.canceled || !result.assets[0]) return;
@@ -367,7 +394,38 @@ export default function ChatScreen() {
       );
       return;
     }
-    setPreviewMeta({ bytes, mime: check.mediaType, name: asset.fileName || "attachment" });
+    setPreviewMeta({
+      bytes,
+      mime: check.mediaType,
+      name: asset.fileName || "attachment",
+      asSnap,
+    });
+  }
+
+  async function sendSticker(key: string) {
+    setError(null);
+    try {
+      await sendEncryptedPayload(JSON.stringify({ sticker_key: key }), "sticker");
+      setStatus("Sticker sent");
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't send sticker."));
+    }
+  }
+
+  async function sendReaction(targetId: string, emoji: string, action: "add" | "remove") {
+    setError(null);
+    const payload = JSON.stringify({
+      reaction: emoji,
+      target_message_id: targetId,
+      action,
+    });
+    // Optimistic: reaction messages appear in list after send
+    try {
+      await sendEncryptedPayload(payload, "reaction");
+      setStatus(action === "add" ? "Reaction sent" : "Reaction removed");
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't update reaction."));
+    }
   }
 
   async function sendPreview() {
@@ -375,13 +433,14 @@ export default function ChatScreen() {
     uploadCancel.current = { cancelled: false };
     setUploadPhase("ENCRYPTING");
     setError(null);
+    const asSnap = Boolean(previewMeta.asSnap);
     try {
       const check = validateMediaBytes(previewMeta.bytes, previewMeta.mime);
       if (!check.ok) throw new Error("unsupported");
       setUploadPhase("UPLOADING");
       const uploaded = await encryptAndUploadMedia(
         previewMeta.bytes,
-        check.kind,
+        asSnap ? "snap" : check.kind,
         check.mediaType,
         undefined,
         uploadCancel.current,
@@ -395,11 +454,22 @@ export default function ChatScreen() {
         media_key: encodePublicKey(uploaded.mediaKey),
         nonce: encodePublicKey(uploaded.nonce),
         name_hint: previewMeta.name.slice(0, 64),
+        view_once: asSnap,
       });
       setUploadPhase("SENDING");
-      const messageId = await sendEncryptedPayload(envelope, "media");
+      const messageId = await sendEncryptedPayload(envelope, asSnap ? "snap" : "media");
       await api.linkMessageMedia(messageId, uploaded.mediaId);
-      setStatus("Encrypted attachment sent");
+      if (asSnap) {
+        await api.createSnap({
+          message_id: messageId,
+          media_id: uploaded.mediaId,
+          conversation_id: conversationId,
+          view_once: true,
+        });
+        setStatus("Snap sent");
+      } else {
+        setStatus("Encrypted attachment sent");
+      }
       setPreviewMeta(null);
       setUploadPhase(null);
     } catch (err) {
@@ -554,15 +624,77 @@ export default function ChatScreen() {
     if (!m.plaintext) {
       return <Text style={styles.muted}>Encrypted message…</Text>;
     }
+    if (m.message_type === "reaction") {
+      const r = parseReactionPayload(m.plaintext);
+      if (r) {
+        return (
+          <Text style={styles.muted}>
+            Reacted {r.reaction} {r.action === "remove" ? "(removed)" : ""}
+          </Text>
+        );
+      }
+    }
+    const stickerKey = parseStickerKey(m.plaintext);
+    if (stickerKey || m.message_type === "sticker") {
+      const key = stickerKey ?? "sticker";
+      return (
+        <Text style={styles.sticker} accessibilityLabel={`Sticker ${key}`}>
+          {stickerLabel(key)}
+        </Text>
+      );
+    }
     try {
       const parsed = JSON.parse(m.plaintext) as {
         media_id?: string;
         duration_seconds?: number;
         name_hint?: string;
-        sticker_key?: string;
+        view_once?: boolean;
+        media_key?: string;
+        nonce?: string;
+        snap_id?: string;
       };
       if (parsed.media_id) {
         const isVoice = m.message_type === "voice_note" || parsed.duration_seconds != null;
+        const isSnap = m.message_type === "snap" || parsed.view_once;
+        if (isSnap) {
+          return (
+            <View>
+              <Text style={styles.ink}>Snap</Text>
+              <Text style={styles.muted}>Tap to open · view once</Text>
+              <Pressable
+                style={styles.snapOpen}
+                onPress={() => {
+                  if (!parsed.media_key || !parsed.nonce) {
+                    setError("This Snap is missing decryption material.");
+                    return;
+                  }
+                  // Prefer server snap list match by message_id when available
+                  void (async () => {
+                    try {
+                      const listed = await api.listSnaps();
+                      const hit = listed.snaps?.find((s) => s.message_id === m.message_id);
+                      if (!hit) {
+                        setError("This Snap is no longer available.");
+                        return;
+                      }
+                      setSnapView({
+                        snapId: hit.snap_id,
+                        mediaKey: parsed.media_key!,
+                        nonce: parsed.nonce!,
+                      });
+                    } catch (err) {
+                      setError(userFacingMessage(err, "Couldn't open Snap."));
+                    }
+                  })();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Open Snap"
+              >
+                <Text style={styles.ctaText}>Open Snap</Text>
+              </Pressable>
+            </View>
+          );
+        }
         return (
           <View>
             <Text style={styles.ink}>
@@ -574,13 +706,20 @@ export default function ChatScreen() {
           </View>
         );
       }
-      if (parsed.sticker_key) {
-        return <Text style={styles.ink}>Sticker: {parsed.sticker_key}</Text>;
-      }
     } catch {
       /* plain text */
     }
-    return <Text style={styles.ink}>{m.plaintext}</Text>;
+    const reactions = reactionsForMessage(messages, m.message_id);
+    return (
+      <View>
+        <Text style={styles.ink}>{m.plaintext}</Text>
+        {reactions.size ? (
+          <Text style={styles.reactionStrip} accessibilityLabel="Reactions">
+            {[...reactions.entries()].map(([e, n]) => `${e}${n > 1 ? n : ""}`).join(" ")}
+          </Text>
+        ) : null}
+      </View>
+    );
   }
 
   return (
@@ -589,9 +728,18 @@ export default function ChatScreen() {
         options={{
           title: partnerName,
           headerRight: () => (
-            <Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Sign out">
-              <Text style={{ color: colors.muted, marginRight: 8 }}>Sign out</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", gap: 12, marginRight: 8 }}>
+              <Pressable
+                onPress={() => router.push("/settings")}
+                accessibilityRole="button"
+                accessibilityLabel="Settings"
+              >
+                <Text style={{ color: colors.muted }}>Settings</Text>
+              </Pressable>
+              <Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Sign out">
+                <Text style={{ color: colors.muted }}>Sign out</Text>
+              </Pressable>
+            </View>
           ),
         }}
       />
@@ -626,7 +774,9 @@ export default function ChatScreen() {
 
           {previewMeta ? (
             <View style={styles.preview}>
-              <Text style={styles.ink}>Ready to send: {previewMeta.name}</Text>
+              <Text style={styles.ink}>
+                Ready to send{previewMeta.asSnap ? " as Snap" : ""}: {previewMeta.name}
+              </Text>
               <Text style={styles.muted}>
                 {(previewMeta.bytes.byteLength / 1024).toFixed(0)} KB · {previewMeta.mime}
               </Text>
@@ -640,7 +790,9 @@ export default function ChatScreen() {
                   disabled={Boolean(uploadPhase)}
                   accessibilityRole="button"
                 >
-                  <Text style={styles.ctaText}>Encrypt & send</Text>
+                  <Text style={styles.ctaText}>
+                    {previewMeta.asSnap ? "Send Snap" : "Encrypt & send"}
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -663,7 +815,15 @@ export default function ChatScreen() {
               ) : null
             }
             renderItem={({ item: m }) => (
-              <View style={styles.bubble} accessibilityLabel={`Message ${deliveryLabel(m.delivery)}`}>
+              <Pressable
+                style={styles.bubble}
+                accessibilityLabel={`Message ${deliveryLabel(m.delivery)}`}
+                onLongPress={() => {
+                  if (m.message_type === "reaction") return;
+                  setReactTarget(m.message_id);
+                }}
+                delayLongPress={350}
+              >
                 <Text style={styles.time}>
                   {new Date(m.created_at).toLocaleString()}
                   {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
@@ -674,7 +834,7 @@ export default function ChatScreen() {
                     <Text style={styles.retry}>Try again</Text>
                   </Pressable>
                 ) : null}
-              </View>
+              </Pressable>
             )}
           />
 
@@ -695,11 +855,27 @@ export default function ChatScreen() {
           <View style={styles.composer}>
             <Pressable
               style={styles.iconBtn}
-              onPress={() => void pickMedia()}
+              onPress={() => setStickerOpen(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Open stickers"
+            >
+              <Text style={styles.iconTxt}>☺</Text>
+            </Pressable>
+            <Pressable
+              style={styles.iconBtn}
+              onPress={() => void pickMedia(false)}
               accessibilityRole="button"
               accessibilityLabel="Attach file"
             >
               <Text style={styles.iconTxt}>＋</Text>
+            </Pressable>
+            <Pressable
+              style={styles.iconBtn}
+              onPress={() => void pickMedia(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Send Snap"
+            >
+              <Text style={styles.iconTxt}>◎</Text>
             </Pressable>
             <Pressable
               style={styles.iconBtn}
@@ -746,6 +922,28 @@ export default function ChatScreen() {
           ) : null}
         </View>
       </KeyboardAvoidingView>
+      <StickerPicker
+        visible={stickerOpen}
+        onClose={() => setStickerOpen(false)}
+        onSelect={(key) => void sendSticker(key)}
+      />
+      <ReactionBar
+        visible={Boolean(reactTarget)}
+        onClose={() => setReactTarget(null)}
+        onSelect={(emoji) => {
+          if (reactTarget) void sendReaction(reactTarget, emoji, "add");
+        }}
+        onRemove={() => {
+          if (reactTarget) void sendReaction(reactTarget, "❤️", "remove");
+        }}
+      />
+      <SnapViewer
+        visible={Boolean(snapView)}
+        snapId={snapView?.snapId ?? null}
+        mediaKeyB64={snapView?.mediaKey}
+        nonceB64={snapView?.nonce}
+        onClose={() => setSnapView(null)}
+      />
     </Screen>
   );
 }
@@ -842,5 +1040,15 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 10,
+  },
+  sticker: { fontSize: 48, lineHeight: 56 },
+  reactionStrip: { color: colors.ink, marginTop: 6, fontSize: 16 },
+  snapOpen: {
+    marginTop: 8,
+    alignSelf: "flex-start",
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
 });

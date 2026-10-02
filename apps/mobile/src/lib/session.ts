@@ -96,6 +96,10 @@ export {
  * account-scoped secrets. Queued ciphertext is account-bound so clear on logout.
  */
 export async function clearLocalClientState(): Promise<void> {
+  // Lazy import avoids session ↔ api ↔ notifications cycle at module load.
+  await import("./notifications")
+    .then((m) => m.revokePushOnLogout())
+    .catch(() => undefined);
   const store = createSecureStore();
   memoryAccess = null;
   const keys = [
