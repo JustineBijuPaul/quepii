@@ -9,17 +9,28 @@
 | `.github/workflows/ci.yml` | PR/main gates | `contents: read` |
 | `.github/workflows/android-release.yml` | APK release | `contents: write`, `packages: write` |
 
-## PR gates (`ci.yml`)
+## PR gates (`ci.yml`) — Modules 84–86
 
-1. **gitleaks** secret scan  
+### Job `SECURITY_GATE`
+
+1. **gitleaks** secret scan (fail closed)  
 2. **pnpm install --frozen-lockfile**  
-3. **pnpm audit --audit-level=high** (advisory `continue-on-error` until remaining transitive CVEs triaged — logged, not silently ignored)  
-4. Build workspace packages  
-5. Typecheck API + worker  
-6. Unit tests (crypto, shared, config, api, worker)  
-7. Migrate + start API  
-8. Integration + security tests  
-9. Docker build API image + assert non-root user / no `.env` in image  
+3. **SAST** `scripts/ci/sast-scan.sh`  
+4. **IaC scan** `scripts/ci/iac-scan.sh`  
+5. **SECURITY_GATE** aggregator (`scripts/ci/security-gate.mjs`) — dependency audit fail unless time-bound exception in `ci/security-exceptions.json`  
+6. **SBOM** `.ci-artifacts/sbom.cdx.json`  
+
+### Job `build-test` (needs SECURITY_GATE)
+
+7. Build packages + typecheck + unit tests  
+8. Observability alert self-test  
+9. Migrate + start API  
+10. Integration + security + **E2E** tests  
+11. Docker build SHA-tagged image + non-root / no `.env`  
+12. **Trivy** CRITICAL fail-closed  
+13. Terraform validate (Docker)  
+
+See `docs/CI_SECURITY_POLICY.md`.
 
 ## Dependency policy
 

@@ -109,8 +109,10 @@ test("module41: production health/ready smoke surface", async () => {
 
   const metrics = await api("/v1/health/metrics");
   assert.equal(metrics.res.status, 200);
-  assert.ok(!metrics.text.includes("password"));
-  assert.ok(!metrics.text.includes("private_key"));
+  // Route labels may include "/password/" path segments; forbid secret-shaped values.
+  assert.ok(!/password\s*[:=]/i.test(metrics.text));
+  assert.ok(!/private_key\s*[:=]/i.test(metrics.text));
+  assert.ok(!/BEGIN (RSA )?PRIVATE KEY/.test(metrics.text));
   assert.ok(!metrics.text.includes(SENTINEL));
 });
 

@@ -56,3 +56,4 @@ test-results/
 tmp/
 .cache/
 *.pem
+.ci-artifacts/

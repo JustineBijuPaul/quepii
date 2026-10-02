@@ -1,322 +1,159 @@
 # Quepii Final Audit Report
 
-**Title:** Final system audit (Modules 01–42)  
+**Title:** Final system audit (Modules 01–100)  
 **Purpose:** Evidence-backed production assessment — not a claim of absolute security.  
-**Scope:** Full repository as of 2026-10-01  
-**Last reviewed:** 2026-10-01  
-**Source of truth:** code, migrations, CI, tests, docs  
-**Implementation status:** Final gate complete as audit; production **READY WITH CONDITIONS**  
-**Known limitations:** No external penetration test, compliance certification, or live OCI inventory was performed as part of this audit.
+**Scope:** Full repository as of 2026-10-02  
+**Commit:** `f7fc2b1437d2655bdd40cae6c05c9d5f4dc19e18` (+ Modules 98–100 hardening uncommitted at audit time)  
+**Environment:** LOCAL  
+**PRODUCTION STATUS:** READY WITH CONDITIONS  
+
+Known limitations: no external penetration test; OCI/production inventory NOT VERIFIED; Double Ratchet BLOCKED.
 
 ---
 
 ## 1. Executive Summary
 
-Quepii implements a **client-centric E2EE** couples messenger with a minimal-trust Fastify backend, PostgreSQL ciphertext storage, Redis ephemeral coordination, object-storage ciphertext, authenticated WebSockets, admin metadata plane, and automated security regression (**64/64**). Local backup restore is validated. **Live OCI networking/IAM/TLS/DNS are NOT VERIFIED** (Terraform empty).  
+Quepii is a client-centric E2EE couples messenger: Fastify API, PostgreSQL ciphertext, Redis coordination, object-storage ciphertext, authenticated WebSockets, workers, Next.js web, Expo mobile, Terraform modules for OCI networking/IAM/Vault/data services.
 
-**PRODUCTION STATUS: READY WITH CONDITIONS**
+**Evidence hierarchy applied:** code and tests over documentation. Prior claim that `infrastructure/terraform` was empty is **reconciled as outdated** — modules exist; **live OCI apply remains NOT VERIFIED**.
 
-Do not interpret this as “unhackable” or “zero risk.”
-
----
-
-## 2. Audit Scope
-
-* Modules 01–42 implementation vs authoritative specs  
-* API (~88 routes), DB schema, web/mobile clients  
-* Trust boundaries, E2EE sentinel `QUEPII_FINAL_AUDIT_PRIVATE_SENTINEL_42_12345`  
-* CI/CD, backups, admin, a11y/docs as implemented  
-* Explicitly **out of scope:** paid third-party pen-test, SOC2, live OCI console access
+Security regression: **71/71 PASS** (local). E2EE sentinels hold. Push outbox no longer stores raw provider tokens.
 
 ---
 
-## 3. Architecture Reviewed
+## 2. Module Matrix 01–100
+
+Statuses use: IMPLEMENTED | PARTIAL | NOT IMPLEMENTED | BLOCKED | NOT VERIFIED | BROKEN | DEFERRED.
+
+| # | Module | Implementation | Security | Tests | Production | Evidence / open |
+| - | ------ | -------------- | -------- | ----- | ---------- | --------------- |
+| 01 | Foundation | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | monorepo; OCI N/V |
+| 02 | Configuration | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | fail-closed prod |
+| 03 | Database | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | migrations; prod TLS N/V |
+| 04 | Authentication | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | reset exists; WebAuthn deferred |
+| 05 | Account/Profile | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 06 | Devices | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 07 | Crypto identity | IMPLEMENTED | PARTIAL | PASS | PARTIAL | Gate 1 DR |
+| 08 | E2EE sessions | PARTIAL | PARTIAL | PASS | PARTIAL | X3DH+sym ratchet; DR BLOCKED |
+| 09 | Couple connection | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 10 | Messaging | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 11 | Sync | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 12 | Media | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 13 | Voice notes | PARTIAL | IMPLEMENTED | PARTIAL | NOT VERIFIED | codec matrix N/V |
+| 14 | Stickers/reactions | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 15 | Snaps | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 16 | Social links | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | local-only |
+| 17 | Presence/typing | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 18 | Notifications | PARTIAL | IMPLEMENTED | PASS | NOT VERIFIED | providers N/V; outbox fixed |
+| 19 | Calling | PARTIAL | IMPLEMENTED | PARTIAL | NOT VERIFIED | media N/V |
+| 20 | Privacy/app lock | PARTIAL | PARTIAL | PARTIAL | NOT VERIFIED | biometrics N/V |
+| 21 | Web security | PARTIAL | PARTIAL | PASS | NOT VERIFIED | headers declared; deploy N/V |
+| 22 | Mobile security | PARTIAL | PARTIAL | PARTIAL | NOT VERIFIED | FLAG_SECURE follow-up |
+| 23 | Offline | PARTIAL | IMPLEMENTED | PARTIAL | NOT VERIFIED | browser/device N/V |
+| 24 | Block/report | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 25 | Realtime | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | scale ops N/V |
+| 26 | API security | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 27 | Backend security | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 28 | Storage security | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | bucket policy prod N/V |
+| 29 | Observability | PARTIAL | IMPLEMENTED | PASS | NOT VERIFIED | live alerts N/V |
+| 30 | Background jobs | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 31 | Testing | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 32 | Performance | PARTIAL | — | PARTIAL | NOT VERIFIED | |
+| 33 | CI/CD | PARTIAL | PARTIAL | PASS | NOT VERIFIED | branch protection N/V |
+| 34 | OCI | PARTIAL | PARTIAL | — | NOT VERIFIED | TF modules; apply N/V |
+| 35 | Backup/DR | PARTIAL | PARTIAL | local restore | NOT VERIFIED | prod drill N/V |
+| 36 | Admin | IMPLEMENTED | PARTIAL | PASS | PARTIAL | MFA incomplete |
+| 37 | UX/UI | PARTIAL | — | PARTIAL | NOT VERIFIED | |
+| 38 | Accessibility | PARTIAL | — | selftest PASS | NOT VERIFIED | SR manual |
+| 39 | Documentation | PARTIAL | — | — | — | reconciled this audit |
+| 40 | Security validation | IMPLEMENTED | IMPLEMENTED | 71/71 | PARTIAL | no ext pen-test |
+| 41 | Production readiness | PARTIAL | — | smoke | READY WITH CONDITIONS | |
+| 42 | Final audit (prior) | PARTIAL | — | — | superseded by 100 | |
+| 43 | Offline reliability | PARTIAL | IMPLEMENTED | PARTIAL | NOT VERIFIED | |
+| 44 | E2EE session storage | PARTIAL | PARTIAL | PARTIAL | NOT VERIFIED | verify durable store |
+| 45 | Message synchronization | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 46 | Local storage security | PARTIAL | PARTIAL | PARTIAL | NOT VERIFIED | |
+| 47 | Failure state UX | PARTIAL | — | PARTIAL | NOT VERIFIED | |
+| 48–59 | Mobile feature modules | PARTIAL | PARTIAL | typecheck/unit | NOT VERIFIED | devices |
+| 60–64 | Web feature modules | PARTIAL | PARTIAL | web unit+build | NOT VERIFIED | browsers/deploy |
+| 65 | Realtime infrastructure | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 66 | Push worker providers | PARTIAL | IMPLEMENTED | PASS | NOT VERIFIED | adapters stub/live N/V |
+| 67 | WebRTC calling | PARTIAL | PARTIAL | signaling | NOT VERIFIED | media |
+| 68 | TURN infrastructure | PARTIAL | IMPLEMENTED | PASS | NOT VERIFIED | |
+| 69 | Crypto session lifecycle | PARTIAL | PARTIAL | PASS | PARTIAL | |
+| 70 | Double Ratchet / FS | BLOCKED | BLOCKED | documents Gate 1 | BLOCKED | |
+| 71 | Crypto recovery/migration | PARTIAL | PARTIAL | PASS | PARTIAL | no admin key recovery |
+| 72 | Password recovery | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | email transport ops |
+| 73 | Profile avatar | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 74 | Media reactions API | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 75 | API security hardening | IMPLEMENTED | IMPLEMENTED | PASS | PARTIAL | |
+| 76 | OCI Terraform foundation | PARTIAL | — | validate in CI | NOT VERIFIED | apply N/V |
+| 77 | OCI private networking | PARTIAL | — | TF module | NOT VERIFIED | |
+| 78 | OCI IAM least privilege | PARTIAL | — | TF module | NOT VERIFIED | |
+| 79 | Production secret mgmt | PARTIAL | PARTIAL | secrets.ts tests | NOT VERIFIED | Vault live |
+| 80 | Production data services | PARTIAL | — | TF module | NOT VERIFIED | |
+| 81 | Production backup system | PARTIAL | — | scripts | NOT VERIFIED | |
+| 82 | DR restore | PARTIAL | — | local scripts | NOT VERIFIED | |
+| 83 | Monitoring/alerts | PARTIAL | PARTIAL | selftest | NOT VERIFIED | |
+| 84 | CI security enforcement | PARTIAL | PARTIAL | gate | NOT VERIFIED | GH org settings |
+| 85 | Branch protection/release | PARTIAL | — | CODEOWNERS/release.yml | NOT VERIFIED | |
+| 86 | Automated E2E | PARTIAL | — | 9/9 API | NOT VERIFIED | device/UI |
+| 87 | Backend load testing | PARTIAL | — | baseline | NOT VERIFIED | |
+| 88 | Mobile performance | PARTIAL | — | typecheck | NOT VERIFIED | |
+| 89 | Web performance | PARTIAL | — | budgets/unit | NOT VERIFIED | CWV |
+| 90 | Cross-platform UI | PARTIAL | — | tokens tests | NOT VERIFIED | |
+| 91 | Mobile UX completion | PARTIAL | — | typecheck | NOT VERIFIED | |
+| 92 | Web UX completion | PARTIAL | — | web tests | NOT VERIFIED | |
+| 93 | E2E user journeys | PARTIAL | — | 9/9 | NOT VERIFIED | cross-device |
+| 94 | Frontend state audit | PARTIAL | — | auth-state tests | PARTIAL | |
+| 95 | API↔frontend contracts | PARTIAL | — | 6/6 | PARTIAL | |
+| 96 | Accessibility completion | PARTIAL | — | a11y selftest | NOT VERIFIED | |
+| 97 | Mobile production acceptance | NOT VERIFIED | — | checklist | NOT VERIFIED | |
+| 98 | Web production acceptance | PARTIAL | PARTIAL | build+acceptance | NOT VERIFIED | browsers/deploy |
+| 99 | Cross-platform regression | PARTIAL | IMPLEMENTED | multi-suite | NOT VERIFIED | devices |
+| 100 | Final production audit | IMPLEMENTED | IMPLEMENTED | this report | READY WITH CONDITIONS | |
+
+---
+
+## 3. Reconciled discrepancies
+
+| Prior claim | Actual |
+| ----------- | ------ |
+| Terraform empty | Modules under `infrastructure/terraform/` exist; live apply NOT VERIFIED |
+| Security 64/64 | Expanded suite **71/71** PASS local 2026-10-02 |
+| Password reset deferred | Module 72 implemented; debug_token gated |
+| Push outbox fingerprint-only | Was violated (raw token); **fixed** this audit |
+
+---
+
+## 4. E2EE / crypto final position
 
 ```text
-CLIENT (plaintext, keys, encrypt/decrypt)
-   → ciphertext over TLS
-BACKEND (authz, routing, ciphertext persist, metadata)
-   → PostgreSQL / Redis / Object Storage
-ADMIN (separate principals, metadata only)
+CLIENT: plaintext, private keys, encrypt/decrypt
+  → TLS ciphertext
+SERVER: authz, ciphertext persist, metadata, push wakeups (no message plaintext)
 ```
 
----
-
-## 4. Module 01–42 Status Matrix
-
-| # | Module | Status | Evidence | Tests | Security | Docs | Limitations |
-| - | ------ | ------ | -------- | ----- | -------- | ---- | ----------- |
-| 01 | Foundation | PERFECT* | monorepo | unit | error contract | README | — |
-| 02 | Configuration | PERFECT* | loadConfig | config tests | fail-closed prod | env examples | Vault ops |
-| 03 | Database | PERFECT* | migrations | integ | couple unique | DATABASE_SPEC | prod pool |
-| 04 | Authentication | NEEDS_PERFECTION | auth routes | security | refresh reuse | — | reset/WebAuthn |
-| 05 | Account/Profile | PERFECT* | /v1/me | security | mass-assign safe | — | profile media |
-| 06 | Devices | NEEDS_PERFECTION | devices | security | revoke | DEVICE_MODEL | — |
-| 07 | Crypto identity | NEEDS_PERFECTION | prekeys | security | OTP consume | CRYPTO | Gate 1 |
-| 08 | E2EE sessions | NEEDS_PERFECTION | X3DH v1 | security | ciphertext path | CRYPTO | Double Ratchet BLOCKED |
-| 09 | Couple connection | NEEDS_PERFECTION | invite/redeem | security | invariant | — | — |
-| 10 | Messaging | NEEDS_PERFECTION | messages | security | idempotent | — | — |
-| 11 | Sync | NEEDS_PERFECTION | sync cursors | security | opaque cursor | — | — |
-| 12 | Media | NEEDS_PERFECTION | media routes | security | ciphertext | STORAGE | — |
-| 13 | Voice notes | NEEDS_PERFECTION | media type | security | same path | — | UX thin |
-| 14 | Stickers/reactions | NEEDS_PERFECTION | stickers | security | authz | — | — |
-| 15 | Snaps | NEEDS_PERFECTION | snaps | security | open race | — | — |
-| 16 | Social links | NEEDS_PERFECTION | local_only | security | no SSRF fetch | — | — |
-| 17 | Presence/typing | NEEDS_PERFECTION | Redis/WS | security | couple scope | — | — |
-| 18 | Notifications | PARTIAL | outbox | security | no plaintext | — | FCM/APNs |
-| 19 | Calling | NEEDS_PERFECTION | signaling | security | couple authz | — | media UI |
-| 20 | Privacy/app lock | NEEDS_PERFECTION | PrivacyShield | manual | blur/lock | — | biometrics |
-| 21 | Web security | NEEDS_PERFECTION | CSP/helmet | security | Bearer XSS residual | WEB_SECURITY | cookies |
-| 22 | Mobile security | NEEDS_PERFECTION | SecureStore | unit | deep links | MOBILE | FLAG_SECURE |
-| 23 | Offline | NEEDS_PERFECTION | outbox IDB | manual | ciphertext queue | — | — |
-| 24 | Block/report | NEEDS_PERFECTION | blocks/reports | security | partner scope | — | — |
-| 25 | Realtime | NEEDS_PERFECTION | hub/WS | security | revoke/RL | — | scale ops |
-| 26 | API security | NEEDS_PERFECTION | RL/UUID | security | no-store | API_SECURITY | — |
-| 27 | Backend security | NEEDS_PERFECTION | no shell | security | parameterized SQL | BACKEND | Redis AUTH |
-| 28 | Storage security | NEEDS_PERFECTION | signed URLs | security | IDOR | STORAGE | bucket policy |
-| 29 | Observability | NEEDS_PERFECTION | Pino/events | security | redact | OBSERVABILITY | OTel/alerts |
-| 30 | Background jobs | NEEDS_PERFECTION | worker | worker+sec | SKIP LOCKED | JOBS | providers |
-| 31 | Testing | NEEDS_PERFECTION | suite | 64/64 | sentinels | TESTING | E2E CI |
-| 32 | Performance | PARTIAL | baseline script | sync limits | — | PERF | load unknown |
-| 33 | CI/CD | NEEDS_PERFECTION | ci.yml | gitleaks | audit soft-fail | CI_CD | SHA pins |
-| 34 | OCI | PARTIAL | compose/Docker | container | target arch | OCI | **Terraform empty** |
-| 35 | Backup/DR | NEEDS_PERFECTION | scripts | RESTORE_OK | ciphertext backups | DR | prod drill |
-| 36 | Admin | NEEDS_PERFECTION | admin module | 36–40 | RBAC/step-up | ADMIN | MFA |
-| 37 | UX/UI | NEEDS_PERFECTION | web routes | manual | no dang.HTML | UX | call/media |
-| 38 | Accessibility | NEEDS_PERFECTION | a11y CSS/labels | manual | — | A11Y | axe CI |
-| 39 | Documentation | NEEDS_PERFECTION | index | — | matches code | INDEX | keep sync |
-| 40 | Security validation | NEEDS_PERFECTION | SVR | suite | findings | SVR | ext pen-test |
-| 41 | Production readiness | NEEDS_PERFECTION | checklists/IR/env | smoke+restore | gates | 41–42 report | OCI/Vault |
-| 42 | Final audit | NEEDS_PERFECTION | this report | 64/64 | matrix | FINAL | residual |
-
-\*PERFECT = for current milestone scope, not absolute perfection.
+**DOUBLE RATCHET:** BLOCKED / PARTIAL protocol (X3DH + symmetric ratchet only).  
+Do not claim full forward secrecy, post-compromise security, or Signal equivalence.
 
 ---
 
-## 5. Functional Verification
-
-Core web journey (register → device → connect → E2EE message → settings) works against live API in security tests. Media/call/push **PARTIAL**. Mobile APK pipeline exists; full native feature parity PARTIAL.
-
-## 6. Authentication Verification
-
-PASS WITH CONDITIONS — Argon2, device-bound JWT, refresh rotation/reuse detection, logout-all. Password reset / WebAuthn incomplete. Email verification auto-required in staging/production when unset.
-
-## 7. Authorization Verification
-
-PASS — IDOR tests across media/devices/reports/calls; admin separate audience; mass-assignment blocked. Authorization matrix (observed):
-
-| Resource | Anon | User | Partner | Admin (support) | Read-only admin |
-| -------- | ---: | ---: | ------: | --------------: | --------------: |
-| Own account | ✗ | ✓ | n/a | metadata ✓ | metadata ✓ |
-| Other account | ✗ | ✗ | limited presence | metadata ✓ | metadata ✓ |
-| Own device | ✗ | ✓ | ✗ | read ✓ / write sec+ | read ✓ |
-| Other device | ✗ | ✗ | ✗ | revoke (sec+) | read ✓ |
-| Own/partner messages plaintext | ✗ | client only | client only | ✗ | ✗ |
-| Message ciphertext envelopes | ✗ | owner/partner sync | ✓ | ✗ | ✗ |
-| Couple metadata | ✗ | ✓ | ✓ | read ✓ | read ✓ |
-| Security events (own) | ✗ | ✓ | ✗ | admin list ✓ | ✓ |
-| Admin configuration | ✗ | ✗ | ✗ | role-gated | read flags/ops |
-
-## 8. E2EE Verification
-
-PASS for current X3DH/seal path — final sentinel absent from API/DB encodings/Redis outbox/metrics. Server does not decrypt.
-
-## 9. Cryptographic Verification
-
-PASS WITH CONDITIONS — `@quepii/crypto` X3DH v1; no hardcoded production keys found. Full Double Ratchet **BLOCKED** (Gate 1). Placeholder `UnconfiguredProtocol` fail-closed.
-
-## 10. Web Security Verification
-
-PASS WITH CONDITIONS — React text rendering, CSP/helmet, CORS allowlist. Residual: Bearer tokens accessible to JS; HttpOnly cookie migration open.
-
-## 11. Mobile Security Verification
-
-PASS WITH CONDITIONS — SecureStore wrappers, deep-link allowlist, cleartext disabled. Residual: screenshot/FLAG_SECURE, local signing password hygiene.
-
-## 12. API Security Verification
-
-PASS — auth fail-closed, Zod validation, RL, size limits, sanitized errors, UUID path validation. ~88 routes inventoried.
-
-## 13. Storage Security Verification
-
-PASS WITH CONDITIONS — ciphertext objects + authz downloads. Production private bucket policy NOT VERIFIED.
-
-## 14. Realtime Verification
-
-PASS — WS JWT handshake, revoke closes connections, rate limits. Scale under load NOT VERIFIED.
-
-## 15. Calling Verification
-
-PASS WITH CONDITIONS — signaling couple-scoped; TURN credentials short-lived when configured. Media quality/UI thin.
-
-## 16. Privacy Verification
-
-PASS WITH CONDITIONS — app lock/blur; notification privacy modes; deletion jobs. Screenshots/OS compromise residual.
-
-## 17. Administration Verification
-
-PASS WITH CONDITIONS — separate admins, RBAC, step-up, audit, maintenance, no plaintext. MFA not enforced.
-
-## 18. Accessibility Verification
-
-PASS WITH CONDITIONS — skip link, labels, chat log, reduced motion. Automated axe/SR matrix TESTING_REQUIRED.
-
-## 19. Performance Verification
-
-PARTIAL — baseline script + sync limit tests. Production load/WS fan-out NOT VERIFIED.
-
-## 20. CI/CD Verification
-
-PASS WITH CONDITIONS — gitleaks, frozen lockfile, unit/integ/security, Docker non-root. `pnpm audit` soft-fail; action SHA-pinning incomplete; branch protection NOT VERIFIED.
-
-## 21. OCI Verification
-
-**NOT VERIFIED / BLOCKED for IaC** — `infrastructure/terraform` and `kubernetes` empty. Compose + Caddy examples and APK publish script exist only.
-
-## 22. Backup Verification
-
-PASS (local) — dumps + sha256; contents are metadata + ciphertext. Production managed backups NOT VERIFIED.
-
-## 23. Disaster Recovery Verification
-
-PASS WITH CONDITIONS — RTO/RPO targets in DR runbook; local `RESTORE_OK` 1s (2026-10-01 revalidated). Production drill NOT VERIFIED.
-
-## 24. Observability Verification
-
-PASS WITH CONDITIONS — structured logs with redaction; privacy-safe metrics. Dashboards/alerts/OTel NOT VERIFIED.
-
-## 25. Documentation Verification
-
-PASS WITH CONDITIONS — docs match implementation for admin/E2EE/CI; root `PRODUCTION_READINESS_REPORT.md` historically stale (superseded by this audit + Module 41 docs). Index updated.
-
-## 26. Threat Model Coverage
-
-| Threat | Attack Surface | Mitigation | Test | Evidence | Residual Risk |
-| ------ | -------------- | ---------- | ---- | -------- | ------------- |
-| Account takeover | Auth | Argon2, RL, verify | security | auth tests | phishing, reset gap |
-| Session theft | Tokens | TTL, revoke, rotation | security | refresh reuse | XSS→Bearer |
-| Device compromise | Client | revoke, SecureStore | security | revoke tests | malware |
-| E2EE compromise | Crypto | client crypto | sentinels | 26–42 | Gate 1 FS limits |
-| IDOR | API | service authz | idor suite | pass | new routes |
-| Couple isolation bypass | Connection | DB+tx | race tests | pass | extreme races Med |
-| Storage exposure | S3 | authz URLs | media IDOR | pass | public bucket misconfig |
-| XSS | Web | React/CSP | review | pass | token theft |
-| SSRF | Links | local_only | security | pass | — |
-| Admin compromise | Admin | RBAC/step-up | 36–40 | pass | no MFA |
-| WS abuse | Realtime | auth/RL | 25 | pass | flood at edge |
-| WebRTC abuse | Calls | couple authz | 19 | pass | TURN secrets |
-| Backup exposure | DR | separate creds (req) | local restore | pass local | ops |
-| Supply chain | CI | lockfile/gitleaks | CI | partial | audit soft-fail |
-| Infra compromise | OCI | private net (req) | — | NOT VERIFIED | **high until IaC** |
-
-## 27. Security Findings
-
-See §§28–31. No new P0 code defects in Modules 41–42 automated validation.
-
-## 28. P0 Findings
-
-*None confirmed in application code this audit.*
-
-## 29. P1 Findings
-
-| ID | Finding | Component | Evidence | Impact | Required fix | Blocking? | Status |
-| -- | ------- | --------- | -------- | ------ | ------------ | --------- | ------ |
-| F41-01 | Production OCI IaC absent | Infrastructure | empty terraform/ | Public exposure risk if ad-hoc deploy | Commit/apply NSG/private services | YES | OPEN |
-| F41-02 | Prod secrets manager not verified | Secrets | no Vault binding in repo | Credential leak/blast radius | OCI Vault + rotation | YES | OPEN |
-| F41-03 | Prod backup/alert pipeline not verified | DR/Obs | local-only RESTORE_OK | Data loss / silent backup fail | Managed backups + alerts | YES | OPEN |
-| F04-01 | Email transport for verification | Auth | REQUIRE_EMAIL_VERIFICATION | Accounts unverifiable in prod | Wire OTP/email provider | YES* | OPEN |
-
-\*Blocking when email verification enabled (default staging/production).
-
-## 30. P2 Findings
-
-| ID | Finding | Status |
-| -- | ------- | ------ |
-| A36-01 | Admin MFA/WebAuthn not enforced | OPEN |
-| A40-01 | Double Ratchet incomplete | BLOCKED Gate 1 |
-| A21-01 | Bearer tokens in web JS | OPEN |
-| A33-01 | pnpm audit continue-on-error | OPEN |
-| A18-01 | Push providers not wired | OPEN |
-| A32-01 | Load testing incomplete | OPEN |
-
-## 31. P3 Findings
-
-| ID | Finding | Status |
-| -- | ------- | ------ |
-| A29-01 | Metrics endpoint publicly reachable | OPEN (network-restrict) |
-| A38-01 | No axe CI | OPEN |
-| A36-03 | No actor_admin_id column | OPEN |
-| Seed passwords in seed.ts | OPEN (blocked in production NODE_ENV) |
-
-## 32. Production Blockers
-
-1. OCI private networking / IaC evidence  
-2. Production secret management + unique strong secrets  
-3. Production backups + restore drill + backup-failure alerts  
-4. Working email/OTP path for verification (or explicit risk acceptance to disable)  
-5. Critical dependency CVEs if any become exploitable (monitor audit)
-
-## 33. Residual Risks
-
-Endpoint malware, screenshots, malicious partner, social engineering, physical observation, misconfigured cloud IAM, incomplete forward secrecy until Double Ratchet, admin password-only auth.
-
-## 34. Known Limitations
-
-* E2EE does not protect compromised clients/OS/browsers  
-* Redis is ephemeral — acceptable loss on failure  
-* Backups cannot recover plaintext without client keys  
-* No external pen-test evidence in this repository  
-
-## 35. Required Remediation
-
-1. Apply OCI Terraform (VCN, NSG, private DB/Redis, LB TLS)  
-2. Vault-inject secrets; rotate bootstrap admin  
-3. Schedule backups; quarterly restore drills  
-4. Wire alerts (ready, 5xx, outbox, backup)  
-5. Ship admin MFA before broad admin use  
-6. Continue Gate 1 crypto roadmap  
-7. Hard-fail CI on critical advisories after triage  
-
-## 36. Final Evidence Matrix
-
-| Claim | Evidence |
-| ----- | -------- |
-| Security suite green | `64/64` pass 2026-10-01 |
-| Final sentinel clean | modules-41-42.test.ts |
-| Local restore | `RESTORE_OK` elapsed_seconds=1 |
-| Smoke | `SMOKE_OK` |
-| Admin no plaintext | modules-36-40 + admin service |
-| Couple invariant | DB + concurrent redeem tests |
-| OCI production verified | **FALSE — NOT VERIFIED** |
+## 5. Findings summary
+
+See `docs/FINAL_FINDINGS_REGISTER.md`.
+
+| Severity | Count (open) |
+| -------- | ------------ |
+| P0 | 1 (Gate 1 DR — risk-accepted or block go-live per product) |
+| P1 | multiple OCI/push/device/WebRTC NOT VERIFIED |
+| P2 | web Bearer storage; a11y manual; CWV |
+| P3 | visual regression deferred |
 
 ---
 
-## 39. Final Production Status
+## 6. Final readiness
 
-```text
-PRODUCTION STATUS: READY WITH CONDITIONS
-```
+**READY WITH CONDITIONS**
 
-### Evidence supporting readiness of the application layer
-
-* E2EE boundary tests (multiple sentinels)  
-* Authn/authz/IDOR/admin RBAC regression  
-* Local DR restore success  
-* CI security gates (gitleaks + security tests)  
-
-### Conditions (owner / action / risk)
-
-| Condition | Owner | Action | Risk if skipped |
-| --------- | ----- | ------ | --------------- |
-| OCI IaC + private services | Ops | Apply Terraform/NSG | Internet-exposed data plane |
-| Vault secrets | Ops | Inject/rotate | Secret sprawl |
-| Prod backups + alerts | Ops | Enable + page on fail | Unrecoverable loss |
-| Email/OTP transport | Eng | Provider adapter | Unverified accounts |
-| Admin MFA | Eng | WebAuthn/TOTP | Admin takeover |
-| Gate 1 crypto (optional accept) | Crypto | Roadmap or accept FS limits | Forward secrecy gap |
-
----
-
-## Endpoint / user-layer limitations (mandatory disclosure)
-
-Even correct E2EE cannot protect against compromised devices, malware, compromised OS/browser, stolen unlocked devices, screen recording, screenshots, external cameras, malicious recipients, social engineering, credential theft, or physical observation.
+Conditions are production/infrastructure and cryptographic completeness gates, not marketing waivers.

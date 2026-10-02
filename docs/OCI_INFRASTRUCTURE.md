@@ -10,7 +10,10 @@
 | Prod-oriented compose example | Present | `docker-compose.prod.example.yml` |
 | API container | Present (non-root, healthcheck) | `infrastructure/docker/api.Dockerfile` |
 | Worker container | Present | `infrastructure/docker/worker.Dockerfile` |
-| Terraform / K8s manifests | **Empty placeholders** | `infrastructure/terraform/`, `infrastructure/kubernetes/` |
+| Terraform foundation (Modules 76–77) | **Present; apply NOT VERIFIED** | `infrastructure/terraform/` (`enable_network_resources=false` by default) |
+| IAM / Vault / data services (78–80) | **Intent modules; apply NOT VERIFIED** | `modules/{iam,vault,data_services}/` (`enable_resources=false`) |
+| Backup + DR scripts (81–82) | **Local restore drilled** | `scripts/backup/`; see `MODULES_78_82_IMPLEMENTATION_REPORT.md` |
+| K8s manifests | **Empty placeholders** | `infrastructure/kubernetes/` |
 | Live OCI production topology | **UNKNOWN** from repo alone | APK publish script exists; full API stack IaC not checked in |
 
 Do not invent OCI resource IDs. Treat production OCI as **PARTIAL / BLOCKED on IaC** until Resource Manager / Terraform is committed and applied.

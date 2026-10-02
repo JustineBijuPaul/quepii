@@ -1,0 +1,33 @@
+# Module 85 — code ownership for critical paths.
+# Map @quepii/maintainers (or org teams) in GitHub settings.
+# Until teams exist, repository admins act as owners.
+
+* @quepii/maintainers
+
+# Cryptography & E2EE
+/packages/crypto/ @quepii/maintainers
+/apps/api/src/modules/crypto/ @quepii/maintainers
+
+# Authentication / authorization / sessions
+/apps/api/src/modules/auth/ @quepii/maintainers
+/apps/api/src/modules/devices/ @quepii/maintainers
+/apps/api/src/modules/admin/ @quepii/maintainers
+/apps/api/src/middleware/ @quepii/maintainers
+
+# Database migrations
+/database/ @quepii/maintainers
+/apps/api/src/infrastructure/migrate.ts @quepii/maintainers
+
+# Terraform / OCI / secrets
+/infrastructure/terraform/ @quepii/maintainers
+/infrastructure/docker/ @quepii/maintainers
+/apps/api/src/infrastructure/secrets.ts @quepii/maintainers
+/scripts/secrets/ @quepii/maintainers
+/scripts/backup/ @quepii/maintainers
+
+# CI / CD / security policy
+/.github/ @quepii/maintainers
+/ci/ @quepii/maintainers
+/scripts/ci/ @quepii/maintainers
+/docs/CI_SECURITY_POLICY.md @quepii/maintainers
+/docs/RELEASE_PROCESS.md @quepii/maintainers

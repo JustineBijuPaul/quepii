@@ -134,7 +134,7 @@ export const uploadPrekeysSchema = z.object({
 
 export const createMediaUploadSchema = z.object({
   kind: z
-    .enum(["image", "video", "document", "file", "voice_note", "snap", "thumbnail"])
+    .enum(["image", "video", "document", "file", "voice_note", "snap", "thumbnail", "avatar"])
     .default("file"),
   media_type: z.string().max(64).optional(),
   encrypted_size: z.number().int().positive().max(100 * 1024 * 1024),
@@ -142,6 +142,18 @@ export const createMediaUploadSchema = z.object({
   encryption_version: z.number().int().positive().default(1),
   /** Optional duration hint for voice notes (seconds); enforced client+server. */
   duration_seconds: z.number().int().positive().max(300).optional(),
+});
+
+/** Module 73 — avatar ciphertext size capped (encrypted image, not chat video). */
+export const createAvatarUploadSchema = z.object({
+  media_type: z.string().max(64).optional(),
+  encrypted_size: z.number().int().positive().max(5 * 1024 * 1024),
+  ciphertext_hash: z.string().min(1).max(128).optional(),
+  encryption_version: z.number().int().positive().default(1),
+});
+
+export const setAvatarSchema = z.object({
+  media_id: z.string().uuid(),
 });
 
 export const completeMediaUploadSchema = z.object({
@@ -225,6 +237,16 @@ export const changePasswordSchema = z.object({
   new_password: z.string().min(12).max(128),
 });
 
+/** Module 72 — account password recovery (not E2EE key recovery). */
+export const requestPasswordResetSchema = z.object({
+  email: emailSchema,
+});
+
+export const confirmPasswordResetSchema = z.object({
+  token: z.string().min(32).max(256),
+  new_password: z.string().min(12).max(128),
+});
+
 export const createReportSchema = z.object({
   reason: z.enum(["HARASSMENT", "SPAM", "IMPERSONATION", "SECURITY", "OTHER"]),
   details: z.string().max(2000).optional(),
@@ -241,7 +263,11 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetSchema>;
+export type ConfirmPasswordResetInput = z.infer<typeof confirmPasswordResetSchema>;
 export type CreateMediaUploadInput = z.infer<typeof createMediaUploadSchema>;
+export type CreateAvatarUploadInput = z.infer<typeof createAvatarUploadSchema>;
+export type SetAvatarInput = z.infer<typeof setAvatarSchema>;
 export type CompleteMediaUploadInput = z.infer<typeof completeMediaUploadSchema>;
 export type CreateSnapInput = z.infer<typeof createSnapSchema>;
 export type RegisterPushDeviceInput = z.infer<typeof registerPushDeviceSchema>;

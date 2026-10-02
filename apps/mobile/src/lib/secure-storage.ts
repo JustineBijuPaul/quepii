@@ -3,7 +3,6 @@
  * Production uses expo-secure-store → Android Keystore / iOS Keychain.
  * Never store private keys or refresh tokens in AsyncStorage/plaintext.
  */
-import * as ExpoSecureStore from "expo-secure-store";
 
 export interface SecureStore {
   setItem(key: string, value: string): Promise<void>;
@@ -24,23 +23,42 @@ export class InMemorySecureStore implements SecureStore {
   }
 }
 
+/** Lazy-load expo-secure-store so Node unit tests never import react-native. */
 export class ExpoKeychainSecureStore implements SecureStore {
+  private async mod() {
+    return import("expo-secure-store");
+  }
+
   async setItem(key: string, value: string) {
+    const ExpoSecureStore = await this.mod();
     await ExpoSecureStore.setItemAsync(key, value, {
       keychainAccessible: ExpoSecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     });
   }
   async getItem(key: string) {
+    const ExpoSecureStore = await this.mod();
     return ExpoSecureStore.getItemAsync(key);
   }
   async deleteItem(key: string) {
+    const ExpoSecureStore = await this.mod();
     await ExpoSecureStore.deleteItemAsync(key);
   }
 }
 
+/** Shared in-memory store so testMode callers share state within a process. */
+let testStoreSingleton: InMemorySecureStore | null = null;
+
 export function createSecureStore(testMode = false): SecureStore {
-  if (testMode) return new InMemorySecureStore();
+  if (testMode) {
+    if (!testStoreSingleton) testStoreSingleton = new InMemorySecureStore();
+    return testStoreSingleton;
+  }
   return new ExpoKeychainSecureStore();
+}
+
+/** Reset test singleton (unit tests only). */
+export function resetTestSecureStore(): void {
+  testStoreSingleton = new InMemorySecureStore();
 }
 
 export const PRIVATE_KEY_STORAGE_KEY = "quepii.identity.private";

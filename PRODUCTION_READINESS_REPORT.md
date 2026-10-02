@@ -1,30 +1,43 @@
 # Quepii — Production Readiness Report
 
-**Date:** 2026-10-01  
-**Verdict:** **READY WITH CONDITIONS**
+**Date:** 2026-10-02  
+**Verdict:** **READY WITH CONDITIONS**  
+**Commit:** `f7fc2b1437d2655bdd40cae6c05c9d5f4dc19e18` (+ Modules 98–100 hardening)
 
-This file is a short pointer. The authoritative final assessment is:
+Authoritative detail:
 
 * [`docs/FINAL_AUDIT_REPORT.md`](docs/FINAL_AUDIT_REPORT.md)
-* [`docs/RELEASE_GO_LIVE_CHECKLIST.md`](docs/RELEASE_GO_LIVE_CHECKLIST.md)
-* [`docs/MODULES_41_42_IMPLEMENTATION_REPORT.md`](docs/MODULES_41_42_IMPLEMENTATION_REPORT.md)
+* [`docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`](docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md)
+* [`docs/FINAL_FINDINGS_REGISTER.md`](docs/FINAL_FINDINGS_REGISTER.md)
+* [`docs/FINAL_EVIDENCE_INDEX.md`](docs/FINAL_EVIDENCE_INDEX.md)
+* [`docs/PRODUCTION_RELEASE_CHECKLIST.md`](docs/PRODUCTION_RELEASE_CHECKLIST.md)
 
-## Application-layer evidence
+## Application-layer evidence (LOCAL)
 
-* Security regression suite: **64/64 pass**
-* E2EE sentinels through Module 42 (no plaintext in DB/Redis/push/metrics)
-* Admin RBAC + step-up; couple isolation tests
-* Local Postgres restore drill: **RESTORE_OK**
-* Smoke: `pnpm smoke` / `pnpm smoke:full`
+| Gate | Result |
+| ---- | ------ |
+| Security regression | **71/71 PASS** |
+| API E2E | **9/9 PASS** |
+| Contracts | **6/6 PASS** |
+| Final regression | **2/2 PASS** |
+| Crypto tests | **14/14 PASS** |
+| Web unit | **29/29 PASS** |
+| Web production build | PASS |
+| Web acceptance script | PASS_WITH_NOT_VERIFIED |
+| A11y selftest | PASS |
 
-## Conditions blocking unqualified “READY”
+## Conditions blocking unqualified READY
 
-1. Live OCI IaC / private networking **NOT VERIFIED** (`infrastructure/terraform` empty)
-2. Production secret manager + unique secrets **NOT VERIFIED**
-3. Production managed backups + alerts **NOT VERIFIED**
-4. Email/OTP transport for verification (required when verification enabled)
-5. Admin MFA and Gate 1 Double Ratchet remain open (risk-accept or fix)
+1. Live OCI networking / IAM / Vault / data services **NOT VERIFIED** (Terraform code exists; apply evidence absent).  
+2. Production managed backups + DR drill **NOT VERIFIED**.  
+3. Live push provider delivery **NOT VERIFIED**.  
+4. WebRTC media exchange **NOT VERIFIED**.  
+5. Browser + Android + iOS device acceptance matrices **NOT VERIFIED**.  
+6. Deployed HTTPS security headers on public origin **NOT VERIFIED**.  
+7. GitHub branch protection enforcement **NOT VERIFIED**.  
+8. Full Double Ratchet / FS / PCS **BLOCKED** (Gate 1) — must not be claimed.  
+9. Admin MFA incomplete (P2).  
 
 ## Do not claim
 
-Quepii is not “100% secure,” “unhackable,” or free of residual risk. Endpoint compromise, screenshots, and social engineering remain outside the E2EE server boundary.
+Quepii is not “100% secure,” “unhackable,” or free of residual risk. Compromised clients, screenshots, social engineering, and provider/IAM compromise remain outside or adjacent to the E2EE server boundary.

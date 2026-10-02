@@ -18,8 +18,8 @@ import type { MessagingProtocol, PreKeyBundle, SessionStore } from "./index.js";
  * Quepii Session v1 — X3DH (Signal X3DH spec) + symmetric-key ratchet
  * (Double Ratchet §Symmetric-key ratchet) using Noble primitives.
  *
- * Full DH Double Ratchet via libsignal remains Gate 1 (CRYPTOGRAPHY_SPEC).
- * This adapter uses only published constructions; no custom primitives.
+ * Module 70: Full DH Double Ratchet via libsignal remains Gate 1 BLOCKED
+ * (see protocol/registry.ts). No custom Double Ratchet primitives.
  */
 
 export const SESSION_PROTOCOL_VERSION = 1;
@@ -28,15 +28,72 @@ export const CHAIN_INFO = new TextEncoder().encode("QuepiiChainV1");
 export const MSG_INFO = new TextEncoder().encode("QuepiiMsgV1");
 export const NEXT_INFO = new TextEncoder().encode("QuepiiNextV1");
 
+/**
+ * Explicit crypto session lifecycle (Module 69).
+ * User-facing UI should map these to plain language, not crypto jargon.
+ */
 export type SessionStateLabel =
-  | "NONE"
-  | "INITIATING"
-  | "ESTABLISHING"
+  | "NO_SESSION"
+  | "NONE" // legacy alias of NO_SESSION
+  | "INITIALIZING"
+  | "INITIATING" // legacy
+  | "PREKEY_FETCH"
+  | "HANDSHAKE"
+  | "ESTABLISHING" // legacy handshake-in-progress
+  | "ESTABLISHED"
   | "ACTIVE"
-  | "REKEYING"
-  | "SUSPENDED"
+  | "ROTATING"
+  | "REKEYING" // legacy alias of ROTATING
+  | "RESTORING"
+  | "REKEY_REQUIRED"
   | "REVOKED"
+  | "EXPIRED"
+  | "MIGRATION_REQUIRED"
+  | "RECOVERY_REQUIRED"
+  | "SUSPENDED"
   | "FAILED";
+
+const USABLE_SEND_STATES = new Set<SessionStateLabel>([
+  "ACTIVE",
+  "ESTABLISHED",
+  "ESTABLISHING",
+  "ROTATING",
+  "REKEYING",
+  "RESTORING",
+]);
+
+const BLOCKED_STATES = new Set<SessionStateLabel>([
+  "REVOKED",
+  "EXPIRED",
+  "SUSPENDED",
+  "FAILED",
+  "MIGRATION_REQUIRED",
+  "RECOVERY_REQUIRED",
+  "REKEY_REQUIRED",
+  "NO_SESSION",
+  "NONE",
+]);
+
+/** Per-remote-device serialization — prevents concurrent ratchet corruption. */
+function createSessionLock() {
+  const tails = new Map<string, Promise<unknown>>();
+  return async function withSessionLock<T>(remoteDeviceId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = tails.get(remoteDeviceId) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const next = prev.then(() => gate, () => gate);
+    tails.set(remoteDeviceId, next);
+    await prev.catch(() => undefined);
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (tails.get(remoteDeviceId) === next) tails.delete(remoteDeviceId);
+    }
+  };
+}
 
 export interface LocalPreKeyMaterial {
   signedPreKey: { keyId: number; publicKey: Uint8Array; privateKey: Uint8Array };
@@ -240,89 +297,104 @@ export class MemorySessionStore implements SessionStore {
 }
 
 export class X3DHSessionProtocol implements MessagingProtocol {
+  private readonly withLock = createSessionLock();
+
   constructor(
     private readonly store: SessionStore,
     private readonly deviceStore: DeviceCryptoStore,
     private readonly remoteIdentityAlgorithm: string = IDENTITY_ALGORITHMS.ED25519,
   ) {}
 
+  /** Opaque lifecycle probe — never returns key material. */
+  async getSessionState(remoteDeviceId: string): Promise<SessionStateLabel> {
+    const loaded = await this.store.loadSession(remoteDeviceId);
+    if (!loaded) return "NO_SESSION";
+    return deserializeSession(loaded).state;
+  }
+
   async processPreKeyBundle(bundle: PreKeyBundle): Promise<void> {
-    const alg = bundle.identityAlgorithm ?? this.remoteIdentityAlgorithm;
-    if (
-      !verifySignedPreKey(bundle.identityKey, {
-        keyId: bundle.signedPreKey.keyId,
-        publicKey: bundle.signedPreKey.publicKey,
-        signature: bundle.signedPreKey.signature,
-      })
-    ) {
-      throw new Error("CRYPTO_VERIFICATION_FAILED: signed prekey signature invalid");
-    }
+    return this.withLock(bundle.deviceId, async () => {
+      const alg = bundle.identityAlgorithm ?? this.remoteIdentityAlgorithm;
+      if (
+        !verifySignedPreKey(bundle.identityKey, {
+          keyId: bundle.signedPreKey.keyId,
+          publicKey: bundle.signedPreKey.publicKey,
+          signature: bundle.signedPreKey.signature,
+        })
+      ) {
+        throw new Error("CRYPTO_VERIFICATION_FAILED: signed prekey signature invalid");
+      }
 
-    const localIdentity = await this.deviceStore.getIdentity();
-    const ephemeralPrivate = x25519.utils.randomPrivateKey();
-    const ephemeralPublic = x25519.getPublicKey(ephemeralPrivate);
-    const dhSecret = x3dhInitiate(localIdentity, ephemeralPrivate, {
-      ...bundle,
-      identityAlgorithm: alg,
+      const localIdentity = await this.deviceStore.getIdentity();
+      const ephemeralPrivate = x25519.utils.randomPrivateKey();
+      const ephemeralPublic = x25519.getPublicKey(ephemeralPrivate);
+      const dhSecret = x3dhInitiate(localIdentity, ephemeralPrivate, {
+        ...bundle,
+        identityAlgorithm: alg,
+      });
+      // Ephemeral private used only for X3DH; discarded after SK derivation (FS for EK).
+      ephemeralPrivate.fill(0);
+
+      const keys = deriveInitiatorChains(dhSecret);
+      const record: SessionRecord = {
+        state: "ACTIVE",
+        rootKey: keys.rootKey,
+        sendChainKey: keys.sendChainKey,
+        recvChainKey: keys.recvChainKey,
+        sendCounter: 0,
+        recvCounter: 0,
+        usedRecvCounters: [],
+        remoteIdentityPublic: bundle.identityKey,
+        remoteIdentityAlgorithm: alg,
+        localEphemeralPublic: ephemeralPublic,
+        pendingSpkId: bundle.signedPreKey.keyId,
+        pendingOpkId: bundle.oneTimePreKey?.keyId,
+      };
+      await this.store.saveSession(bundle.deviceId, serializeSession(record));
     });
-    // Ephemeral private used only for X3DH; discarded after SK derivation (FS for EK).
-    ephemeralPrivate.fill(0);
-
-    const keys = deriveInitiatorChains(dhSecret);
-    const record: SessionRecord = {
-      state: "ACTIVE",
-      rootKey: keys.rootKey,
-      sendChainKey: keys.sendChainKey,
-      recvChainKey: keys.recvChainKey,
-      sendCounter: 0,
-      recvCounter: 0,
-      usedRecvCounters: [],
-      remoteIdentityPublic: bundle.identityKey,
-      remoteIdentityAlgorithm: alg,
-      localEphemeralPublic: ephemeralPublic,
-      pendingSpkId: bundle.signedPreKey.keyId,
-      pendingOpkId: bundle.oneTimePreKey?.keyId,
-    };
-    await this.store.saveSession(bundle.deviceId, serializeSession(record));
   }
 
   async encrypt(
     remoteDeviceId: string,
     plaintext: Uint8Array,
   ): Promise<{ ciphertext: Uint8Array; protocolHeader: Uint8Array }> {
-    const loaded = await this.store.loadSession(remoteDeviceId);
-    if (!loaded) {
-      throw new Error("SESSION_INVALID: no session for remote device");
-    }
-    const session = deserializeSession(loaded);
-    if (session.state !== "ACTIVE" && session.state !== "REKEYING" && session.state !== "ESTABLISHING") {
-      throw new Error(`SESSION_INVALID: session state ${session.state}`);
-    }
+    return this.withLock(remoteDeviceId, async () => {
+      const loaded = await this.store.loadSession(remoteDeviceId);
+      if (!loaded) {
+        throw new Error("SESSION_INVALID: no session for remote device");
+      }
+      const session = deserializeSession(loaded);
+      if (!USABLE_SEND_STATES.has(session.state)) {
+        throw new Error(`SESSION_INVALID: session state ${session.state}`);
+      }
 
-    const localIdentity = await this.deviceStore.getIdentity();
-    const { nextChain, messageKey } = ratchetNext(session.sendChainKey);
-    const nonce = randomBytes(12);
-    const aes = gcm(messageKey, nonce);
-    const ciphertext = aes.encrypt(plaintext);
-    const counter = session.sendCounter;
-    const isPreKey = Boolean(session.localEphemeralPublic);
-    const header = encodeHeader({
-      isPreKey,
-      spkId: session.pendingSpkId ?? 0,
-      opkId: session.pendingOpkId ?? 0,
-      ephemeralPublic: session.localEphemeralPublic ?? new Uint8Array(32),
-      identityPublic: localIdentity.publicKey,
-      counter,
-      nonce,
+      const localIdentity = await this.deviceStore.getIdentity();
+      const { nextChain, messageKey } = ratchetNext(session.sendChainKey);
+      const nonce = randomBytes(12);
+      const aes = gcm(messageKey, nonce);
+      const ciphertext = aes.encrypt(plaintext);
+      const counter = session.sendCounter;
+      const isPreKey = Boolean(session.localEphemeralPublic);
+      const header = encodeHeader({
+        isPreKey,
+        spkId: session.pendingSpkId ?? 0,
+        opkId: session.pendingOpkId ?? 0,
+        ephemeralPublic: session.localEphemeralPublic ?? new Uint8Array(32),
+        identityPublic: localIdentity.publicKey,
+        counter,
+        nonce,
+      });
+
+      // Advance → persist atomically relative to this session lock before returning ciphertext.
+      session.sendChainKey = nextChain;
+      session.sendCounter = counter + 1;
+      session.state = "ACTIVE";
+      if (isPreKey) {
+        session.pendingOpkId = undefined;
+      }
+      await this.store.saveSession(remoteDeviceId, serializeSession(session));
+      return { ciphertext, protocolHeader: header };
     });
-
-    session.sendChainKey = nextChain;
-    session.sendCounter = counter + 1;
-    if (isPreKey) {
-      session.pendingOpkId = undefined;
-    }
-    await this.store.saveSession(remoteDeviceId, serializeSession(session));
-    return { ciphertext, protocolHeader: header };
   }
 
   async decrypt(
@@ -330,55 +402,57 @@ export class X3DHSessionProtocol implements MessagingProtocol {
     ciphertext: Uint8Array,
     protocolHeader: Uint8Array,
   ): Promise<Uint8Array> {
-    const header = decodeHeader(protocolHeader);
-    let loaded = await this.store.loadSession(remoteDeviceId);
-    let session: SessionRecord;
+    return this.withLock(remoteDeviceId, async () => {
+      const header = decodeHeader(protocolHeader);
+      let loaded = await this.store.loadSession(remoteDeviceId);
+      let session: SessionRecord;
 
-    if (!loaded) {
-      if (!header.isPreKey) {
-        throw new Error("SESSION_INVALID: missing session for non-prekey message");
+      if (!loaded) {
+        if (!header.isPreKey) {
+          throw new Error("SESSION_INVALID: missing session for non-prekey message");
+        }
+        session = await this.establishFromPreKeyMessage(remoteDeviceId, header);
+      } else {
+        session = deserializeSession(loaded);
       }
-      session = await this.establishFromPreKeyMessage(remoteDeviceId, header);
-    } else {
-      session = deserializeSession(loaded);
-    }
 
-    if (session.state === "REVOKED" || session.state === "SUSPENDED" || session.state === "FAILED") {
-      throw new Error(`SESSION_INVALID: session state ${session.state}`);
-    }
+      if (BLOCKED_STATES.has(session.state) && session.state !== "NO_SESSION" && session.state !== "NONE") {
+        throw new Error(`SESSION_INVALID: session state ${session.state}`);
+      }
 
-    if (session.usedRecvCounters.includes(header.counter)) {
-      throw new Error("CRYPTO_VERIFICATION_FAILED: replayed message counter");
-    }
+      if (session.usedRecvCounters.includes(header.counter)) {
+        throw new Error("CRYPTO_VERIFICATION_FAILED: replayed message counter");
+      }
 
-    const maxSkip = 256;
-    if (header.counter < session.recvCounter) {
-      throw new Error("CRYPTO_VERIFICATION_FAILED: stale message counter");
-    }
-    if (header.counter - session.recvCounter > maxSkip) {
-      throw new Error("CRYPTO_VERIFICATION_FAILED: message counter skip too large");
-    }
+      const maxSkip = 256;
+      if (header.counter < session.recvCounter) {
+        throw new Error("CRYPTO_VERIFICATION_FAILED: stale message counter");
+      }
+      if (header.counter - session.recvCounter > maxSkip) {
+        throw new Error("CRYPTO_VERIFICATION_FAILED: message counter skip too large");
+      }
 
-    let chain = session.recvChainKey;
-    let messageKey = new Uint8Array(32);
-    for (let c = session.recvCounter; c <= header.counter; c++) {
-      const stepped = ratchetNext(chain);
-      chain = stepped.nextChain;
-      messageKey = stepped.messageKey;
-    }
+      let chain = session.recvChainKey;
+      let messageKey = new Uint8Array(32);
+      for (let c = session.recvCounter; c <= header.counter; c++) {
+        const stepped = ratchetNext(chain);
+        chain = stepped.nextChain;
+        messageKey = stepped.messageKey;
+      }
 
-    try {
-      const aes = gcm(messageKey, header.nonce);
-      const plaintext = aes.decrypt(ciphertext);
-      session.recvChainKey = chain;
-      session.recvCounter = header.counter + 1;
-      session.usedRecvCounters = [...session.usedRecvCounters, header.counter].slice(-512);
-      session.state = "ACTIVE";
-      await this.store.saveSession(remoteDeviceId, serializeSession(session));
-      return plaintext;
-    } catch {
-      throw new Error("CRYPTO_VERIFICATION_FAILED: authentication/decryption failed");
-    }
+      try {
+        const aes = gcm(messageKey, header.nonce);
+        const plaintext = aes.decrypt(ciphertext);
+        session.recvChainKey = chain;
+        session.recvCounter = header.counter + 1;
+        session.usedRecvCounters = [...session.usedRecvCounters, header.counter].slice(-512);
+        session.state = "ACTIVE";
+        await this.store.saveSession(remoteDeviceId, serializeSession(session));
+        return plaintext;
+      } catch {
+        throw new Error("CRYPTO_VERIFICATION_FAILED: authentication/decryption failed");
+      }
+    });
   }
 
   private async establishFromPreKeyMessage(
@@ -431,10 +505,28 @@ export class X3DHSessionProtocol implements MessagingProtocol {
   }
 
   async revokeSession(remoteDeviceId: string): Promise<void> {
-    const loaded = await this.store.loadSession(remoteDeviceId);
-    if (!loaded) return;
-    const session = deserializeSession(loaded);
-    session.state = "REVOKED";
-    await this.store.saveSession(remoteDeviceId, serializeSession(session));
+    return this.withLock(remoteDeviceId, async () => {
+      const loaded = await this.store.loadSession(remoteDeviceId);
+      if (!loaded) return;
+      const session = deserializeSession(loaded);
+      session.state = "REVOKED";
+      // Zero sensitive material after marking revoked (best-effort wipe of persisted copy).
+      session.rootKey.fill(0);
+      session.sendChainKey.fill(0);
+      session.recvChainKey.fill(0);
+      await this.store.saveSession(remoteDeviceId, serializeSession(session));
+    });
+  }
+
+  /** Mark session as requiring protocol migration without destroying recoverable state. */
+  async markMigrationRequired(remoteDeviceId: string): Promise<void> {
+    return this.withLock(remoteDeviceId, async () => {
+      const loaded = await this.store.loadSession(remoteDeviceId);
+      if (!loaded) return;
+      const session = deserializeSession(loaded);
+      if (session.state === "REVOKED") return;
+      session.state = "MIGRATION_REQUIRED";
+      await this.store.saveSession(remoteDeviceId, serializeSession(session));
+    });
   }
 }

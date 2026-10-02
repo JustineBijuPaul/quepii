@@ -5,6 +5,7 @@ import rateLimit from "@fastify/rate-limit";
 import websocket from "@fastify/websocket";
 import { randomUUID } from "node:crypto";
 import { env } from "./config/env.js";
+import { secretsProviderMode } from "./infrastructure/secrets.js";
 import { connectRedis } from "./infrastructure/redis.js";
 import { pool } from "./infrastructure/db.js";
 import { authRoutes } from "./modules/auth/routes.js";
@@ -30,6 +31,8 @@ import { hub } from "./ws/hub.js";
 import { AppError } from "@quepii/shared";
 import { sendError } from "./shared/errors.js";
 import { maintenanceGate } from "./middleware/maintenance.js";
+import { metrics } from "./infrastructure/observability/metrics.js";
+import { categorizeErrorCode } from "./infrastructure/observability/error-taxonomy.js";
 
 async function bootstrap() {
   const app = Fastify({
@@ -91,6 +94,20 @@ async function bootstrap() {
 
   app.addHook("preHandler", maintenanceGate);
 
+  app.addHook("onRequest", async () => {
+    metrics.requestStarted();
+  });
+
+  app.addHook("onResponse", async (request, reply) => {
+    const route = request.routeOptions?.url ?? request.url;
+    const durationMs = typeof reply.elapsedTime === "number" ? reply.elapsedTime : 0;
+    metrics.requestFinished(route, request.method, reply.statusCode, durationMs);
+    if (reply.statusCode >= 400) {
+      metrics.recordOpsError(categorizeErrorCode(undefined, reply.statusCode));
+    }
+    if (reply.statusCode === 429) metrics.recordAuth("rate_limit");
+  });
+
   app.addHook("onSend", async (request, reply, payload) => {
     reply.header("X-Request-ID", request.id);
     reply.header("X-Content-Type-Options", "nosniff");
@@ -104,8 +121,10 @@ async function bootstrap() {
 
   app.setErrorHandler((err, request, reply) => {
     if (err instanceof AppError) {
+      metrics.recordOpsError(categorizeErrorCode(err.code, err.statusCode));
       return sendError(reply, request, err);
     }
+    metrics.recordOpsError(categorizeErrorCode(undefined, 500));
     return sendError(reply, request, err);
   });
 
@@ -134,7 +153,13 @@ async function bootstrap() {
 
   const port = Number(process.env.PORT ?? 3001);
   await app.listen({ port, host: "0.0.0.0" });
-  app.log.info(`Quepii API listening on :${port}`);
+  app.log.info(
+    {
+      secrets_provider: secretsProviderMode(),
+      media_storage: env.MEDIA_STORAGE,
+    },
+    `Quepii API listening on :${port}`,
+  );
 
   const shutdown = async () => {
     await hub.stop();

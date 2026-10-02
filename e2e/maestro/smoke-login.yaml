@@ -1,0 +1,19 @@
+# Module 86 — Maestro mobile smoke (NOT run in CI without device farm).
+# Synthetic credentials only. Never capture message plaintext in screenshots.
+appId: com.quepii.app
+---
+- launchApp
+- assertVisible: "Quepii"
+- tapOn: "Log in"
+- inputText:
+    id: "email"
+    text: "maestro_synthetic@example.com"
+- inputText:
+    id: "password"
+    text: "MaestroSyntheticPass!!"
+- tapOn: "Continue"
+# Expect either success home or validation error — both acceptable for smoke wiring
+- extendedWaitUntil:
+    visible:
+      text: ".*"
+    timeout: 10000

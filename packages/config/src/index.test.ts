@@ -81,3 +81,45 @@ test("production accepts strong secret and explicit CORS", () => {
   assert.equal(cfg.isProductionLike, true);
   assert.equal(cfg.REQUIRE_EMAIL_VERIFICATION, true);
 });
+
+test("production TURN_URLS requires HMAC secret and rejects static username", () => {
+  assert.throws(
+    () =>
+      loadConfig(
+        baseEnv({
+          NODE_ENV: "production",
+          JWT_ACCESS_SECRET: "x".repeat(48),
+          CORS_ORIGINS: "https://quepii.example",
+          LOG_LEVEL: "info",
+          TURN_URLS: "turn:turn.example:3478",
+        }),
+      ),
+    /TURN_CREDENTIAL/,
+  );
+  assert.throws(
+    () =>
+      loadConfig(
+        baseEnv({
+          NODE_ENV: "production",
+          JWT_ACCESS_SECRET: "x".repeat(48),
+          CORS_ORIGINS: "https://quepii.example",
+          LOG_LEVEL: "info",
+          TURN_URLS: "turn:turn.example:3478",
+          TURN_CREDENTIAL: "y".repeat(32),
+          TURN_USERNAME: "static-user",
+        }),
+      ),
+    /TURN_USERNAME/,
+  );
+  const cfg = loadConfig(
+    baseEnv({
+      NODE_ENV: "production",
+      JWT_ACCESS_SECRET: "x".repeat(48),
+      CORS_ORIGINS: "https://quepii.example",
+      LOG_LEVEL: "info",
+      TURN_URLS: "turn:turn.example:3478",
+      TURN_CREDENTIAL: "y".repeat(32),
+    }),
+  );
+  assert.equal(cfg.TURN_CREDENTIAL_TTL_SECONDS, 300);
+});

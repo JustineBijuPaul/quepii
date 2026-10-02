@@ -1,8 +1,10 @@
 # Quepii — Implementation Status
 
-**Updated:** 2026-10-01  
-**Scope focus:** Modules 01–42 (Foundation → Final Audit)  
-**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`
+**Updated:** 2026-10-02  
+**Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
+**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
+
+> Full 01–100 status matrix (IMPLEMENTED / PARTIAL / BLOCKED / NOT VERIFIED): **`docs/FINAL_AUDIT_REPORT.md` §2**.
 
 ## Current architecture
 
@@ -279,48 +281,112 @@ quepii/
 
 # Module 14 — Stickers & Reactions
 
-**Status:** NEEDS_PERFECTION
+**Status:** NEEDS_PERFECTION (mobile UI IMPLEMENTED — Module 53)
 
 ### Completed
 - Builtin sticker pack seed + `GET /v1/stickers/packs*`
 - Opaque `sticker_key` (no remote URLs)
 - Sticker/reaction as E2EE message types with conversation authorization
 - Web sticker buttons
+- Mobile `StickerPicker` + `ReactionBar` via outbox/E2EE (`docs/MODULE_53_MOBILE_STICKERS_REACTIONS.md`)
 
 ### Remaining
-- Reaction toggle UX / per-target-message idempotency keys convention
-- Trusted local asset map for sticker rendering
+- Web reaction toggle UX
+- Custom sticker packs (product P3)
+- Device E2E for sticker/reaction journeys
 
 ---
 
 # Module 15 — Snaps
 
-**Status:** NEEDS_PERFECTION
+**Status:** NEEDS_PERFECTION (mobile send/open IMPLEMENTED — Module 54)
 
 ### Completed
 - Create/list/open/ack/delete APIs
 - Atomic view-once open (`FOR UPDATE`); concurrent open → one winner
 - Server expiry + worker soft-delete snap + media
 - Web snap file attach path
+- Mobile snap mode + `SnapViewer` + in-memory decrypt (`docs/MODULE_54_MOBILE_SNAPS.md`)
 
 ### Remaining / documented limits
 - Screenshot prevention not guaranteed
 - Already-downloaded content cannot be remotely destroyed
+- Dedicated camera capture; video snaps; web openSnap UX
 
 ### Tests
 - Snap race/replay/expire/unauthorized
 
 ---
 
+## Modules 43–47 — Reliability foundation (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 43 | Offline outbox | IMPLEMENTED | `offline-queue` v2 + `outbox-controller` |
+| 44 | Durable E2EE sessions | IMPLEMENTED | `IndexedDbSessionStore` / `SecureSessionStore` |
+| 45 | Message sync recovery | IMPLEMENTED | `chat-sync` + `sync-state` |
+| 46 | Local storage lifecycle | IMPLEMENTED | inventory + logout wipe |
+| 47 | Failure-state UX | IMPLEMENTED | `AsyncStateView` + chat wiring |
+
+Full report: `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`.
+
+## Modules 48–52 — Mobile product journeys (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 48 | Mobile auth / onboarding | IMPLEMENTED | boot gate + SecureStore session |
+| 49 | Mobile couple connection | IMPLEMENTED | invite/QR/deep link |
+| 50 | Mobile chat | IMPLEMENTED | E2EE + outbox + WS sync |
+| 51 | Mobile media | IMPLEMENTED | encrypt-before-upload |
+| 52 | Mobile voice notes | IMPLEMENTED | expo-av + media pipeline |
+
+Full report: `docs/MODULES_48_52_IMPLEMENTATION_REPORT.md`.
+
+## Modules 53–57 — Mobile stickers / snaps / notifications / lock / shield (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 53 | Stickers & reactions | PARTIAL | Mobile picker/reactions; web reaction UI open |
+| 54 | Mobile snaps | PARTIAL | Send/open viewer; camera/video polish open |
+| 55 | Notifications | PARTIAL | Token register + privacy payloads; FCM/APNs adapters open |
+| 56 | App lock & biometrics | PARTIAL | State machine + LocalAuthentication; device E2E open |
+| 57 | Privacy shield | PARTIAL | Overlay + FLAG_SECURE; switcher capture NOT VERIFIED |
+
+Full report: `docs/MODULES_53_57_IMPLEMENTATION_REPORT.md`.
+
+## Modules 58–62 — Devices / mobile harden / web auth / connect / chat (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 58 | Mobile device management | PARTIAL | `app/devices.tsx` + revoke; E2E open |
+| 59 | Mobile security hardening | PARTIAL | storage inventory; pinning deferred |
+| 60 | Web auth & session | PARTIAL | refresh single-flight + auth-state |
+| 61 | Web couple connection | PARTIAL | cancel/disconnect/`/connect/[token]` |
+| 62 | Web chat completion | PARTIAL | reactions + delivery ack |
+
+Full report: `docs/MODULES_58_62_IMPLEMENTATION_REPORT.md`.
+
+## Modules 63–67 — Media / privacy / realtime / push / WebRTC (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 63 | Web media & voice | PARTIAL | validate/viewer/recorder; browser E2E open |
+| 64 | Web privacy & security | PARTIAL | SessionEnded + existing shield/CSP |
+| 65 | Realtime infrastructure | PARTIAL | ws-lifecycle + mobile ping |
+| 66 | Push worker & providers | PARTIAL | FCM/APNs/Expo/WebPush adapters; live E2E open |
+| 67 | WebRTC calling | PARTIAL | RTCPeerConnection web; mobile client open |
+
+Full report: `docs/MODULES_63_67_IMPLEMENTATION_REPORT.md`.
+
 ## Modules 11–15 status matrix
 
 | Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |
 | ------ | ---- | ------ | -------- | ----- | ------------- | -------------- |
-| 11 | Message Sync | NEEDS_PERFECTION | sync routes/cursors | security + unit | Low | multi-device offline |
+| 11 | Message Sync | NEEDS_PERFECTION | sync routes/cursors + Module 45 client | security + unit | Low | multi-device offline E2E |
 | 12 | Media/File | NEEDS_PERFECTION | media module + storage | security | Low–Med | chunked upload, S3 GC |
 | 13 | Voice Notes | NEEDS_PERFECTION | voice_note media kind + UI | via media tests | Low | mobile polish |
-| 14 | Stickers/Reactions | NEEDS_PERFECTION | sticker routes + E2EE msgs | security | Low | reaction UX |
-| 15 | Snaps | NEEDS_PERFECTION | snaps module + worker | concurrency tests | Low | screenshot honesty |
+| 14 | Stickers/Reactions | NEEDS_PERFECTION | sticker routes + mobile Module 53 UI | unit + security | Low | web reaction UX |
+| 15 | Snaps | NEEDS_PERFECTION | snaps module + mobile Module 54 | concurrency + unit | Low | web open; camera polish |
 
 ## Modules 16–20 (Social / Presence / Push / Calls / Privacy)
 
@@ -334,6 +400,7 @@ quepii/
 ### 18 Notifications
 - Push token register/revoke; minimal outbox payloads; privacy_mode full/generic/hidden
 - Message send triggers NEW_MESSAGE push without plaintext
+- Mobile Expo token registration, deep links, foreground suppress (Module 55)
 
 ### 19 Calling
 - Call create/signal/end/reject + TURN credentials API; WS `call.signal`
@@ -342,6 +409,7 @@ quepii/
 ### 20 Privacy & app lock
 - `auto_lock_timeout_seconds`, `lock_on_background` columns
 - Web PrivacyShield; mobile SecureStore PIN + AppState lock
+- Native biometrics via `expo-local-authentication` + privacy shield overlay (Modules 56–57)
 - Screenshot prevention explicitly non-absolute
 
 ### Modules 16–20 status matrix
@@ -352,14 +420,14 @@ quepii/
 | 16 | Social previews | IMPLEMENT | NEEDS_PERFECTION | local_only preview API | security | Low (no server fetch) |
 | 17 | Presence | PARTIAL | NEEDS_PERFECTION | Redis + WS + REST | security | Low |
 | 17 | Typing | PARTIAL | NEEDS_PERFECTION | ephemeral Redis + rate limit | security | Low |
-| 18 | Push | IMPLEMENT | NEEDS_PERFECTION | outbox sink; adapters TBD | security | Low–Med (provider wiring) |
-| 18 | Notification privacy | PARTIAL | NEEDS_PERFECTION | privacy_mode | security | Low |
+| 18 | Push | IMPLEMENT | NEEDS_PERFECTION | outbox sink; mobile register (55); adapters TBD | security | Low–Med (provider wiring) |
+| 18 | Notification privacy | PARTIAL | NEEDS_PERFECTION | privacy_mode + mobile prefs (55) | security | Low |
 | 19 | Audio calling | IMPLEMENT | NEEDS_PERFECTION | signaling + TURN | security | Med (media UI thin) |
 | 19 | Video calling | IMPLEMENT | NEEDS_PERFECTION | same path, call_type=video | security | Med |
 | 19 | TURN | IMPLEMENT | NEEDS_PERFECTION | short-lived credentials | security | Low if env secrets set |
-| 20 | App lock | IMPLEMENT | NEEDS_PERFECTION | web + mobile PIN gate | security | Med (native biometrics TBD) |
-| 20 | Background privacy | IMPLEMENT | NEEDS_PERFECTION | blur/lock on hide | manual/web | Med (browser limits) |
-| 20 | Screenshot protection | PARTIAL | NEEDS_PERFECTION | documented limits | docs | High residual (platform) |
+| 20 | App lock | IMPLEMENT | NEEDS_PERFECTION | web + mobile PIN/biometric (56) | unit | Med (device E2E open) |
+| 20 | Background privacy | IMPLEMENT | NEEDS_PERFECTION | shield overlay (57) + web blur | unit/manual | Med (browser/iOS limits) |
+| 20 | Screenshot protection | PARTIAL | NEEDS_PERFECTION | FLAG_SECURE where available | docs | High residual (platform) |
 
 ## Modules 21–25 (Web/Mobile Security, Offline, Blocking, Realtime)
 
@@ -457,17 +525,78 @@ pnpm smoke / smoke:full                  →  SMOKE_OK
 pnpm backup:restore-verify               →  RESTORE_OK (1s local)
 ```
 
+## Modules 83–87 (Monitoring / CI / Release / E2E / Load)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 83 | Production monitoring & alerts | PARTIAL | observability metrics/health/alerts/SLO | redact 5/5; alert-selftest | Live Grafana/OCI paging |
+| 84 | CI security enforcement | PARTIAL | SECURITY_GATE; sast/iac/sbom; Trivy in CI | gate EXCEPTION (time-bound) | Clear CVEs; GH Actions evidence |
+| 85 | Branch protection & release | PARTIAL | CODEOWNERS; release.yml; RELEASE_PROCESS | n/a | Enforce protection in GitHub org |
+| 86 | Automated E2E | PARTIAL | API e2e journeys; Maestro/Playwright scaffold | e2e 4/4 | Device/browser farms |
+| 87 | Backend load testing | PARTIAL | load profiles + k6 smoke | baseline OBSERVED | WS/soak at scale; staging |
+
+See `docs/MODULES_83_87_IMPLEMENTATION_REPORT.md`.
+
+## Modules 88–92 (Performance / UI Consistency / UX Completion)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 88 | Mobile performance | PARTIAL | FlatList windowing; WS debounce; media open | mobile typecheck | Device FPS/memory |
+| 89 | Web performance | PARTIAL | chat window/layout; budgets script | web typecheck; 28 unit | Lighthouse/CWV |
+| 90 | Cross-platform UI | PARTIAL | `@quepii/tokens`; DESIGN_SYSTEM.md | tokens 2/2 | Light theme; visual regression |
+| 91 | Mobile UX completion | PARTIAL | receive media/voice actions; shared copy | typecheck | Maestro; CallKit polish |
+| 92 | Web UX completion | PARTIAL | chat shell; #main; copy consistency | web tests | axe CI; Playwright |
+
+See `docs/MODULES_88_92_IMPLEMENTATION_REPORT.md`.
+
+## Modules 93–97 (Journeys / State / Contracts / A11y / Mobile Acceptance)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 93 | E2E user journeys | PARTIAL | `tests/e2e/modules-93-journeys.test.ts` + matrix | e2e 9/9 | Device/UI cross-platform |
+| 94 | Frontend state audit | PARTIAL | auth transitions; state matrix | auth-state 3/3 | Centralize remaining UI flags |
+| 95 | API↔frontend contracts | PARTIAL | contract suite + matrix | contract 6/6 | OpenAPI drift gate |
+| 96 | Accessibility | PARTIAL | `a11y:selftest` in CI | A11Y_SELFTEST_OK | VoiceOver/TalkBack manual |
+| 97 | Mobile production acceptance | NOT VERIFIED | checklist doc; API evidence only | typecheck | Physical devices / store |
+
+See `docs/MODULES_93_97_IMPLEMENTATION_REPORT.md`.
+
+## Modules 98–100 (Web Acceptance / Cross-Platform Regression / Final Audit)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 98 | Web production acceptance | PARTIAL | `MODULE_98_*`; `acceptance:web` | build+29 unit | Browsers/deploy HTTPS |
+| 99 | Cross-platform regression | PARTIAL | matrices + crypto interop + CI | security 71/71; crypto 14/14 | Device farms |
+| 100 | Final production audit | IMPLEMENTED | FINAL_* + readiness | evidence index | OCI/prod proofs |
+
+See `docs/MODULE_98_WEB_PRODUCTION_ACCEPTANCE.md`, `docs/MODULE_99_CROSS_PLATFORM_REGRESSION_SUITE.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`.
+
+### Test evidence (Modules 98–100 gate)
+
+```text
+pnpm --filter @quepii/api test:security     →  71/71 pass
+pnpm --filter @quepii/api test:e2e          →  9/9 pass
+pnpm --filter @quepii/api test:contract     →  6/6 pass
+pnpm --filter @quepii/api test:regression   →  2/2 pass
+pnpm --filter @quepii/crypto test           →  14/14 pass
+pnpm --filter @quepii/web test              →  29/29 pass
+pnpm --filter @quepii/web build             →  PASS
+pnpm acceptance:web                         →  PASS_WITH_NOT_VERIFIED
+pnpm a11y:selftest                          →  A11Y_SELFTEST_OK
+```
+
 ## Later / blocked
 
 | Feature | Status |
 |---------|--------|
 | libsignal full Double Ratchet | BLOCKED on Gate 1 |
-| Production FCM/APNs/Web Push adapters | Interface via Redis outbox |
+| Production FCM/APNs/Web Push adapters | Outbox privacy fixed; live delivery NOT VERIFIED |
 | Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
 | HttpOnly cookie session migration | Documented follow-up |
 | Certificate pinning with rotation | Deferred (ops) |
-| Admin WebAuthn / TOTP MFA | IMPLEMENT (flag present, enforcement incomplete) |
-| OCI Terraform / live NSG evidence | BLOCKED / NOT VERIFIED |
+| Admin WebAuthn / TOTP MFA | PARTIAL (flag present, enforcement incomplete) |
+| OCI Terraform live apply / NSG evidence | PARTIAL code / NOT VERIFIED live |
+| Live production alerting / branch protection | NOT VERIFIED |
 
 ## Open decisions
 
@@ -498,7 +627,18 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/SECURITY_VALIDATION_REPORT.md`
 - `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`
 - `docs/MODULES_41_42_IMPLEMENTATION_REPORT.md`
+- `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`
+- `docs/MODULE_43_OFFLINE_RELIABILITY.md`
+- `docs/MODULE_44_E2EE_SESSION_STORAGE.md`
+- `docs/MODULE_45_MESSAGE_SYNCHRONIZATION.md`
+- `docs/MODULE_46_LOCAL_STORAGE_SECURITY.md`
+- `docs/MODULE_47_FAILURE_STATE_UX.md`
 - `docs/FINAL_AUDIT_REPORT.md`
+- `docs/FINAL_FINDINGS_REGISTER.md`
+- `docs/FINAL_EVIDENCE_INDEX.md`
+- `docs/MODULE_98_WEB_PRODUCTION_ACCEPTANCE.md`
+- `docs/MODULE_99_CROSS_PLATFORM_REGRESSION_SUITE.md`
+- `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`
 - `docs/PRODUCTION_ENV_INVENTORY.md`
 - `docs/INCIDENT_RESPONSE_RUNBOOK.md`
 - `docs/RELEASE_GO_LIVE_CHECKLIST.md`

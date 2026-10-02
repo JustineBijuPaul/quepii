@@ -2,10 +2,12 @@ import type { FastifyInstance } from "fastify";
 import {
   changePasswordSchema,
   confirmEmailVerificationSchema,
+  confirmPasswordResetSchema,
   loginSchema,
   refreshSchema,
   registerSchema,
   requestEmailVerificationSchema,
+  requestPasswordResetSchema,
 } from "@quepii/validation";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
@@ -13,12 +15,14 @@ import { env } from "../../config/env.js";
 import {
   changePassword,
   confirmEmailVerification,
+  confirmPasswordReset,
   loginUser,
   logoutAllSessions,
   logoutSession,
   refreshSession,
   registerUser,
   requestEmailVerification,
+  requestPasswordReset,
 } from "./service.js";
 
 const authRateLimit = {
@@ -110,6 +114,28 @@ export async function authRoutes(app: FastifyInstance) {
         body,
         request.auth!.sessionId,
       );
+      return reply.send(result);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
+  /** Module 72 — anti-enumeration password recovery request. */
+  app.post("/v1/auth/password/forgot", authRateLimit, async (request, reply) => {
+    try {
+      const body = requestPasswordResetSchema.parse(request.body);
+      const result = await requestPasswordReset(body.email, { ip: request.ip });
+      return reply.send(result);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
+  /** Module 72 — single-use token → new password + session revocation. */
+  app.post("/v1/auth/password/reset", authRateLimit, async (request, reply) => {
+    try {
+      const body = confirmPasswordResetSchema.parse(request.body);
+      const result = await confirmPasswordReset(body);
       return reply.send(result);
     } catch (err) {
       return sendError(reply, request, err);

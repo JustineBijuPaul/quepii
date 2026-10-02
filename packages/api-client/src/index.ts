@@ -3,7 +3,13 @@ import type { ConnectionPublic, DevicePublic, MessageEnvelope, SessionTokens, Us
 export interface QuepiiClientOptions {
   baseUrl: string;
   getAccessToken?: () => string | null | Promise<string | null>;
-  onUnauthorized?: () => void;
+  /** Called when auth is unrecoverable (401 after refresh fail, or DEVICE/SESSION_REVOKED). */
+  onUnauthorized?: () => void | Promise<void>;
+  /**
+   * Single-flight refresh. Return true if a new access token is available so the
+   * failed request can be retried once. Do not call onUnauthorized from here.
+   */
+  refreshAccessToken?: () => Promise<boolean>;
 }
 
 export interface PartnerDevicePublic {
@@ -38,7 +44,7 @@ async function parseJson(res: Response) {
 export class QuepiiClient {
   constructor(private readonly options: QuepiiClientOptions) {}
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     const token = this.options.getAccessToken
       ? await this.options.getAccessToken()
       : null;
@@ -46,12 +52,27 @@ export class QuepiiClient {
     headers.set("Content-Type", "application/json");
     if (token) headers.set("Authorization", `Bearer ${token}`);
     const res = await fetch(`${this.options.baseUrl}${path}`, { ...init, headers });
-    if (res.status === 401) this.options.onUnauthorized?.();
     const body = await parseJson(res);
+
+    if (res.status === 401 && !retried && this.options.refreshAccessToken) {
+      const refreshed = await this.options.refreshAccessToken();
+      if (refreshed) return this.request<T>(path, init, true);
+    }
+
+    const errCode = body?.error?.code as string | undefined;
+    if (
+      res.status === 401 ||
+      errCode === "DEVICE_REVOKED" ||
+      errCode === "SESSION_REVOKED"
+    ) {
+      await this.options.onUnauthorized?.();
+    }
+
     if (!res.ok) {
       throw Object.assign(new Error(body?.error?.message ?? res.statusText), {
         status: res.status,
         body,
+        code: errCode,
       });
     }
     return body as T;
@@ -78,8 +99,131 @@ export class QuepiiClient {
     });
   }
 
+  logout() {
+    return this.request<{ ok: boolean }>("/v1/auth/logout", {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
+  logoutAll() {
+    return this.request<{ ok: boolean }>("/v1/auth/logout-all", {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
+  /** Module 72 — always returns a generic success shape (anti-enumeration). */
+  requestPasswordReset(email: string) {
+    return this.request<{ sent: true; message: string; debug_token?: string }>(
+      "/v1/auth/password/forgot",
+      { method: "POST", body: JSON.stringify({ email }) },
+    );
+  }
+
+  confirmPasswordReset(token: string, new_password: string) {
+    return this.request<{
+      password_changed: true;
+      sessions_revoked: true;
+      e2ee_note: string;
+    }>("/v1/auth/password/reset", {
+      method: "POST",
+      body: JSON.stringify({ token, new_password }),
+    });
+  }
+
+  changePassword(current_password: string, new_password: string) {
+    return this.request<{ password_changed: true; sessions_revoked: true }>(
+      "/v1/auth/password/change",
+      {
+        method: "POST",
+        body: JSON.stringify({ current_password, new_password }),
+      },
+    );
+  }
+
   me() {
     return this.request<UserPublic>("/v1/me");
+  }
+
+  getProfile() {
+    return this.request<UserPublic>("/v1/me/profile");
+  }
+
+  updateMe(input: { display_name?: string; username?: string }) {
+    return this.request<UserPublic>("/v1/me", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+
+  updateProfile(input: { display_name?: string; username?: string }) {
+    return this.request<UserPublic>("/v1/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+
+  createAvatarUploadSession(input: {
+    media_type?: string;
+    encrypted_size: number;
+    ciphertext_hash?: string;
+    encryption_version?: number;
+  }) {
+    return this.request<{
+      media_id: string;
+      upload_url: string;
+      upload_mode: string;
+      expires_at: string;
+      max_encrypted_size: number;
+    }>("/v1/me/avatar/upload-session", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async uploadAvatarContent(mediaId: string, ciphertext: Uint8Array) {
+    const token = this.options.getAccessToken
+      ? await this.options.getAccessToken()
+      : null;
+    const headers = new Headers();
+    headers.set("Content-Type", "application/octet-stream");
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const res = await fetch(`${this.options.baseUrl}/v1/me/avatar/${mediaId}/content`, {
+      method: "PUT",
+      headers,
+      body: ciphertext as unknown as BodyInit,
+    });
+    const body = await parseJson(res);
+    if (!res.ok) {
+      throw Object.assign(new Error(body?.error?.message ?? res.statusText), {
+        status: res.status,
+        body,
+      });
+    }
+    return body as { uploaded: boolean; encrypted_size: number; ciphertext_hash: string };
+  }
+
+  completeAvatarUpload(input: {
+    media_id: string;
+    encrypted_size: number;
+    ciphertext_hash: string;
+  }) {
+    return this.request<{
+      media_id: string;
+      status: string;
+      profile_photo: { media_id: string };
+    }>("/v1/me/avatar/complete", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  clearAvatar() {
+    return this.request<{ profile_photo: null }>("/v1/me/avatar", {
+      method: "DELETE",
+      body: "{}",
+    });
   }
 
   listDevices() {
@@ -112,8 +256,22 @@ export class QuepiiClient {
     );
   }
 
+  cancelInvite() {
+    return this.request<{ cancelled: boolean }>("/v1/connection/invite/cancel", {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
   redeemInvite(token: string) {
     return this.request<ConnectionPublic>("/v1/connection/redeem", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  acceptInvite(token: string) {
+    return this.request<ConnectionPublic>("/v1/connection/accept", {
       method: "POST",
       body: JSON.stringify({ token }),
     });
@@ -257,6 +415,28 @@ export class QuepiiClient {
       `/v1/snaps/${snapId}/open`,
       { method: "POST", body: "{}" },
     );
+  }
+
+  listSnaps() {
+    return this.request<{
+      snaps: Array<{
+        snap_id: string;
+        message_id: string;
+        media_id: string;
+        conversation_id: string;
+        expires_at: string | null;
+        view_once: boolean;
+        opened_at: string | null;
+        status?: string;
+      }>;
+    }>("/v1/snaps");
+  }
+
+  deleteSnap(snapId: string) {
+    return this.request<{ deleted: boolean }>(`/v1/snaps/${snapId}`, {
+      method: "DELETE",
+      body: "{}",
+    });
   }
 
   sendMessage(envelope: Omit<MessageEnvelope, "version" | "created_at" | "sender_device_id"> & {

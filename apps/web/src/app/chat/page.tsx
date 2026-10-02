@@ -1,32 +1,46 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { decodePublicKey } from "@quepii/crypto";
+import { decodePublicKey, encodePublicKey } from "@quepii/crypto";
 import { Button, Panel, TextField } from "@quepii/ui";
-import { encodePublicKey } from "@quepii/crypto";
 import { api } from "@/lib/api";
-import { decodeBytes, encodeBytes, getMessagingProtocol } from "@/lib/keystore";
+import { encodeBytes, getMessagingProtocol } from "@/lib/keystore";
 import { encryptAndUploadMedia } from "@/lib/media";
+import { mediaValidationMessage, validateMediaBytes } from "@/lib/media-validate";
 import { getAccessToken } from "@/lib/session";
 import { PrivacyShield } from "@/components/PrivacyShield";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
-import { enqueueEncrypted, flushOutbox } from "@/lib/offline-queue";
-
-interface ChatMessage {
-  message_id: string;
-  ciphertext: string;
-  protocol_header?: string;
-  sender_device_id?: string;
-  created_at: string;
-  plaintext?: string;
-  decrypt_error?: string;
-}
+import { AsyncStateView, OfflineBanner } from "@/components/AsyncStateView";
+import { MediaViewer } from "@/components/MediaViewer";
+import { VoiceRecorder } from "@/components/VoiceRecorder";
+import { CallOverlay } from "@/components/CallOverlay";
+import { enqueueEncrypted, requeueFailed, listOutbox } from "@/lib/offline-queue";
+import { ensureOutboxLifecycle, onOutboxFlush, runOutboxFlush } from "@/lib/outbox-controller";
+import {
+  applyInboundWsMessage,
+  syncLatestMessages,
+  syncOlderMessages,
+  type SyncedChatMessage,
+} from "@/lib/chat-sync";
+import { messageSendCopy, userFacingMessage } from "@/lib/user-facing-error";
+import type { UiDelivery } from "@/lib/sync-state";
+import {
+  parseReactionPayload,
+  parseStickerKey,
+  reactionsForMessage,
+  REACTION_EMOJIS,
+} from "@/lib/reactions";
+import { createCallController } from "@/lib/webrtc-call";
+import { wsReconnectDelayMs } from "@/lib/ws-lifecycle";
+import { copy } from "@quepii/tokens";
 
 /**
  * Chat encrypts locally before send and decrypts locally on receive.
  * INV: if encryption fails → do not send plaintext.
- * Session establishment is lazy on send; inbound prekey messages establish on decrypt.
+ * Module 43: encrypt → persist ciphertext outbox → flush on lifecycle.
+ * Module 44: sessions restored via IndexedDbSessionStore in keystore.
+ * Module 45: syncLatest on open/reconnect; upsert by message_id.
  */
 export default function ChatPage() {
   const router = useRouter();
@@ -36,16 +50,85 @@ export default function ChatPage() {
   const [text, setText] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<SyncedChatMessage[]>([]);
   const [ready, setReady] = useState(false);
+  const [pageState, setPageState] = useState<"loading" | "ready" | "failed">("loading");
   const [stickerKeys, setStickerKeys] = useState<string[]>([]);
-  const [recording, setRecording] = useState(false);
   const [presence, setPresence] = useState<string>("offline");
   const [typing, setTyping] = useState(false);
-  const [callId, setCallId] = useState<string | null>(null);
-  const [callStatus, setCallStatus] = useState<string | null>(null);
+  const [wsLabel, setWsLabel] = useState("Connecting…");
+  const [online, setOnline] = useState(
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
+  const [syncing, setSyncing] = useState(false);
+  const [reactTarget, setReactTarget] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{
+    mediaId: string;
+    mediaKey: string;
+    nonce: string;
+    mime?: string;
+  } | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const callRef = useRef(createCallController());
+  const messagesRef = useRef<SyncedChatMessage[]>([]);
+  messagesRef.current = messages;
+
+  useEffect(() => {
+    const c = callRef.current;
+    return () => c.dispose();
+  }, []);
+
+  const refreshFromServer = useCallback(async (convId: string) => {
+    setSyncing(true);
+    try {
+      const { messages: next } = await syncLatestMessages(convId, messagesRef.current);
+      setMessages(next);
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't refresh messages."));
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubLife = ensureOutboxLifecycle();
+    const unsubFlush = onOutboxFlush((result) => {
+      if (result.sent > 0) {
+        setStatus(messageSendCopy({}));
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.delivery === "queued" || m.delivery === "sending" || m.delivery === "retrying"
+              ? { ...m, delivery: "sent" as UiDelivery }
+              : m,
+          ),
+        );
+      }
+      if (result.paused_auth) {
+        setError(userFacingMessage(new Error("401 unauthorized")));
+      }
+    });
+    const onOnline = () => {
+      setOnline(true);
+      setStatus(messageSendCopy({ offline: false, queued: true }));
+    };
+    const onOffline = () => {
+      setOnline(false);
+      setStatus(messageSendCopy({ offline: true }));
+    };
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      unsubLife();
+      unsubFlush();
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -54,6 +137,7 @@ export default function ChatPage() {
     }
     (async () => {
       try {
+        setPageState("loading");
         const connection = await api.getConnection();
         if (!("id" in connection) || !connection.id) {
           router.replace("/connect");
@@ -66,10 +150,10 @@ export default function ChatPage() {
         const target = partnerDevices.devices[0];
         if (!target) {
           setError("Partner has no active devices yet.");
+          setPageState("failed");
           return;
         }
         setPartnerDeviceId(target.id);
-        setReady(true);
 
         try {
           const p = await api.getPartnerPresence();
@@ -85,82 +169,117 @@ export default function ChatPage() {
             setStickerKeys(pack.stickers.map((s) => s.sticker_key));
           }
         } catch {
-          // sticker catalog optional for chat render
+          // sticker catalog optional
         }
 
-        const protocol = await getMessagingProtocol();
-        const sync = await api.syncMessages(connection.conversation_id);
-        const decrypted: ChatMessage[] = [];
-        for (const m of sync.messages ?? []) {
-          const row: ChatMessage = {
-            message_id: m.message_id,
-            ciphertext: m.ciphertext,
-            protocol_header: m.protocol_header,
-            sender_device_id: m.sender_device_id,
-            created_at: m.created_at,
-          };
-          if (m.protocol_header && m.sender_device_id) {
-            try {
-              const plain = await protocol.decrypt(
-                m.sender_device_id,
-                decodeBytes(m.ciphertext),
-                decodeBytes(m.protocol_header),
-              );
-              row.plaintext = new TextDecoder().decode(plain);
-            } catch {
-              row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
-            }
-          }
-          decrypted.push(row);
-        }
-        setMessages(decrypted);
+        const { messages: decrypted } = await syncLatestMessages(connection.conversation_id, []);
+        // Overlay local outbox delivery states (ciphertext already queued)
+        const pending = await listOutbox().catch(() => []);
+        const withLocal = decrypted.map((m) => {
+          const q = pending.find((p) => p.id === m.message_id);
+          if (!q) return m;
+          const delivery: UiDelivery =
+            q.status === "FAILED"
+              ? "failed"
+              : q.status === "RETRY_WAIT" || q.status === "SENDING"
+                ? "retrying"
+                : "queued";
+          return { ...m, delivery };
+        });
+        const localOnly = pending
+          .filter((p) => !withLocal.some((m) => m.message_id === p.id))
+          .map(
+            (p): SyncedChatMessage => ({
+              message_id: p.id,
+              ciphertext: p.ciphertext,
+              protocol_header: p.protocol_header,
+              created_at: p.created_at,
+              plaintext: undefined,
+              delivery:
+                p.status === "FAILED"
+                  ? "failed"
+                  : p.status === "RETRY_WAIT" || p.status === "SENDING"
+                    ? "retrying"
+                    : "queued",
+            }),
+          );
+        setMessages(upsertLocal(withLocal, localOnly));
+        setReady(true);
+        setPageState("ready");
+        void runOutboxFlush();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to open chat");
+        setError(userFacingMessage(err, "Failed to open chat"));
+        setPageState("failed");
       }
     })();
   }, [router]);
 
-
   useEffect(() => {
     const token = getAccessToken();
-    if (!token || !ready) return;
+    if (!token || !ready || !conversationId) return;
     const base = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/^http/, "ws");
-    // Prefer Sec-WebSocket-Protocol bearer token — avoid access_token in query/logs/Referer.
-    const ws = new WebSocket(`${base}/v1/ws`, ["quepii", `bearer.${token}`]);
-    wsRef.current = ws;
-    ws.onopen = () => {
-      // Fallback first-message auth if server ignored subprotocol
-      ws.send(JSON.stringify({ type: "auth", payload: { access_token: token } }));
-    };
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(String(ev.data)) as { type?: string; payload?: Record<string, unknown> };
-        if (msg.type === "presence" && msg.payload?.state) setPresence(String(msg.payload.state));
-        if (msg.type === "typing") setTyping(msg.payload?.state === "start");
-        if (msg.type === "call.signal") {
-          const action = String(msg.payload?.action ?? "");
-          const id = String(msg.payload?.call_id ?? "");
-          if (action === "incoming") {
-            setCallId(id);
-            setCallStatus(`Incoming ${String(msg.payload?.call_type ?? "audio")} call`);
-          } else if (action === "end" || action === "reject") {
-            setCallStatus(action);
-            setCallId(null);
+    let closed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+
+    function connect() {
+      if (closed) return;
+      setWsLabel(attempt > 0 ? "Reconnecting…" : "Connecting…");
+      const ws = new WebSocket(`${base}/v1/ws`, ["quepii", `bearer.${token}`]);
+      wsRef.current = ws;
+      ws.onopen = () => {
+        attempt = 0;
+        setWsLabel("Connected");
+        ws.send(JSON.stringify({ type: "auth", payload: { access_token: token } }));
+        void refreshFromServer(conversationId!).then(() => runOutboxFlush());
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(String(ev.data)) as {
+            type?: string;
+            payload?: Record<string, unknown>;
+          };
+          if (msg.type === "presence" && msg.payload?.state) setPresence(String(msg.payload.state));
+          if (msg.type === "typing") setTyping(msg.payload?.state === "start");
+          if (msg.type === "message.new" && msg.payload) {
+            setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
+            // Debounced sync for decryption — avoid full pull on every event (Module 89)
+            if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+            syncDebounceRef.current = setTimeout(() => {
+              void refreshFromServer(conversationId!);
+            }, 400);
           }
+          if (msg.type === "call.signal" && msg.payload) {
+            void callRef.current.handleSignal(msg.payload);
+          }
+        } catch {
+          /* ignore */
         }
-      } catch {
-        /* ignore */
-      }
-    };
+      };
+      ws.onclose = () => {
+        wsRef.current = null;
+        if (closed) return;
+        attempt += 1;
+        setWsLabel("Connection lost. Reconnecting…");
+        const delay = wsReconnectDelayMs(attempt);
+        retryTimer = setTimeout(connect, delay);
+      };
+    }
+
+    connect();
     const ping = setInterval(() => {
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
+      const ws = wsRef.current;
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
     }, 25_000);
     return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       clearInterval(ping);
-      ws.close();
+      wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [ready]);
+  }, [ready, conversationId, refreshFromServer]);
 
   function emitTyping(active: boolean) {
     const ws = wsRef.current;
@@ -171,26 +290,10 @@ export default function ChatPage() {
   async function startCall(call_type: "audio" | "video") {
     setError(null);
     try {
-      const result = await api.createCall({
-        call_type,
-        callee_device_id: partnerDeviceId ?? undefined,
-      });
-      setCallId(result.call_id);
-      setCallStatus(`${call_type} call ${result.status}`);
+      await callRef.current.startOutgoing(call_type, partnerDeviceId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Call failed");
+      setError(userFacingMessage(err, "Call failed"));
     }
-  }
-
-  async function hangup() {
-    if (!callId) return;
-    try {
-      await api.endCall(callId);
-    } catch {
-      /* ignore */
-    }
-    setCallId(null);
-    setCallStatus("ended");
   }
 
   async function ensureOutboundSession(remoteDeviceId: string) {
@@ -236,33 +339,19 @@ export default function ChatPage() {
     const messageId = crypto.randomUUID();
     const ciphertext = encodeBytes(sealed.ciphertext);
     const protocol_header = encodeBytes(sealed.protocolHeader);
-    const envelope = {
+
+    // Persist ciphertext first (Module 43) — never store plaintext
+    await enqueueEncrypted({
+      id: messageId,
       conversation_id: conversationId,
-      message_id: messageId,
       recipient_device_id: partnerDeviceId,
       message_type: messageType,
       ciphertext,
       protocol_header,
       protocol_version: 1,
-      idempotency_key: messageId,
-    };
-    try {
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
-        throw new Error("offline");
-      }
-      await api.sendMessage(envelope);
-    } catch {
-      await enqueueEncrypted({
-        id: messageId,
-        conversation_id: conversationId,
-        recipient_device_id: partnerDeviceId,
-        message_type: messageType,
-        ciphertext,
-        protocol_header,
-        protocol_version: 1,
-      });
-      setStatus("Queued encrypted message offline — will send when online");
-    }
+    });
+
+    const offline = typeof navigator !== "undefined" && !navigator.onLine;
     setMessages((prev) => [
       {
         message_id: messageId,
@@ -270,10 +359,53 @@ export default function ChatPage() {
         protocol_header,
         created_at: new Date().toISOString(),
         plaintext,
+        delivery: offline ? "queued" : "sending",
       },
       ...prev,
     ]);
+
+    await runOutboxFlush();
+    const still = await listOutbox();
+    const row = still.find((x) => x.id === messageId);
+    let delivery: UiDelivery = "sent";
+    if (row) {
+      if (row.status === "FAILED") delivery = "failed";
+      else if (row.status === "RETRY_WAIT" || row.status === "SENDING") delivery = "retrying";
+      else delivery = "queued";
+    }
+    setMessages((prev) =>
+      prev.map((m) => (m.message_id === messageId ? { ...m, delivery } : m)),
+    );
+    setStatus(
+      messageSendCopy({
+        offline,
+        queued: delivery === "queued",
+        retrying: delivery === "retrying",
+        failed: delivery === "failed",
+      }),
+    );
     return messageId;
+  }
+
+  async function retryFailed(messageId: string) {
+    await requeueFailed(messageId);
+    setMessages((prev) =>
+      prev.map((m) => (m.message_id === messageId ? { ...m, delivery: "retrying" } : m)),
+    );
+    await runOutboxFlush();
+  }
+
+  async function loadOlder() {
+    if (!conversationId) return;
+    setSyncing(true);
+    try {
+      const { messages: next } = await syncOlderMessages(conversationId, messagesRef.current);
+      setMessages(next);
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't load older messages."));
+    } finally {
+      setSyncing(false);
+    }
   }
 
   async function send(e: FormEvent) {
@@ -282,10 +414,9 @@ export default function ChatPage() {
     setError(null);
     try {
       await sendEncryptedPayload(text, "text");
-      setStatus("Encrypted message accepted by server");
       setText("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Send failed — message was not sent in plaintext");
+      setError(userFacingMessage(err, "Send failed — message was not sent in plaintext"));
     }
   }
 
@@ -295,22 +426,94 @@ export default function ChatPage() {
       await sendEncryptedPayload(JSON.stringify({ sticker_key: key }), "sticker");
       setStatus(`Sticker “${key}” sent (E2EE)`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sticker send failed");
+      setError(userFacingMessage(err, "Sticker send failed"));
     }
   }
+
+  async function sendReaction(targetMessageId: string, reaction: string, action: "add" | "remove" = "add") {
+    setError(null);
+    try {
+      await sendEncryptedPayload(
+        JSON.stringify({
+          reaction,
+          target_message_id: targetMessageId,
+          action,
+        }),
+        "reaction",
+      );
+      setReactTarget(null);
+      setStatus(action === "add" ? "Reaction sent" : "Reaction removed");
+    } catch (err) {
+      setError(userFacingMessage(err, "Reaction failed"));
+    }
+  }
+
+  function displayBody(m: SyncedChatMessage): string | null {
+    if (!m.plaintext) return null;
+    if (m.message_type === "reaction" || parseReactionPayload(m.plaintext)) return null;
+    const sticker = parseStickerKey(m.plaintext);
+    if (sticker || m.message_type === "sticker") {
+      return sticker ? `Sticker: ${sticker}` : m.plaintext;
+    }
+    try {
+      const parsed = JSON.parse(m.plaintext) as { media_id?: string; mime?: string };
+      if (parsed.media_id) {
+        if (m.message_type === "voice_note") return "Voice note";
+        if (m.message_type === "snap") return "Snap";
+        if (parsed.mime?.startsWith("image/")) return "Photo";
+        if (parsed.mime?.startsWith("video/")) return "Video";
+        if (parsed.mime?.startsWith("audio/")) return "Audio";
+        return "Attachment";
+      }
+    } catch {
+      /* plain text */
+    }
+    return m.plaintext;
+  }
+
+  const filteredMessages = messages.filter((m) => {
+    if (m.message_type === "reaction") return false;
+    if (m.plaintext && parseReactionPayload(m.plaintext)) return false;
+    return true;
+  });
+  /** Module 89 — window DOM nodes; older history via pagination, not full mount. */
+  const RENDER_WINDOW = 120;
+  const visibleMessages =
+    filteredMessages.length > RENDER_WINDOW
+      ? filteredMessages.slice(filteredMessages.length - RENDER_WINDOW)
+      : filteredMessages;
 
   async function onPickFile(file: File | null, asSnap = false) {
     if (!file || !conversationId || !partnerDeviceId) return;
     setError(null);
+    uploadAbortRef.current?.abort();
+    const abort = new AbortController();
+    uploadAbortRef.current = abort;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const kind = asSnap ? "snap" : file.type.startsWith("image/") ? "image" : "file";
-      const uploaded = await encryptAndUploadMedia(bytes, kind, file.type || undefined);
+      const validated = validateMediaBytes(bytes, file.type || undefined);
+      if (!validated.ok) {
+        setError(mediaValidationMessage(validated.reason));
+        return;
+      }
+      const kind = asSnap ? "snap" : validated.kind;
+      const uploaded = await encryptAndUploadMedia(
+        bytes,
+        kind,
+        validated.mediaType,
+        undefined,
+        {
+          signal: abort.signal,
+          skipValidate: true,
+          onProgress: (p) => setUploadStatus(p.state),
+        },
+      );
       const envelope = JSON.stringify({
         media_id: uploaded.mediaId,
         media_key: encodePublicKey(uploaded.mediaKey),
         nonce: encodePublicKey(uploaded.nonce),
         name_hint: file.name.slice(0, 64),
+        mime: validated.mediaType,
       });
       const messageId = await sendEncryptedPayload(envelope, asSnap ? "snap" : "media");
       await api.linkMessageMedia(messageId, uploaded.mediaId);
@@ -325,198 +528,385 @@ export default function ChatPage() {
       } else {
         setStatus("Encrypted media uploaded");
       }
+      setUploadStatus(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Media send failed");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setUploadStatus("CANCELLED");
+        return;
+      }
+      setError(userFacingMessage(err, "Media send failed"));
+      setUploadStatus("FAILED");
     }
   }
 
-  async function toggleVoiceNote() {
-    if (recording) return;
+  async function sendVoiceBlob(blob: Blob, durationSeconds: number) {
     setError(null);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const uploaded = await encryptAndUploadMedia(
+      bytes,
+      "voice_note",
+      blob.type || "audio/webm",
+      durationSeconds,
+      { skipValidate: false },
+    );
+    const envelope = JSON.stringify({
+      media_id: uploaded.mediaId,
+      media_key: encodePublicKey(uploaded.mediaKey),
+      nonce: encodePublicKey(uploaded.nonce),
+      mime: blob.type || "audio/webm",
+      duration_seconds: durationSeconds,
+    });
+    const messageId = await sendEncryptedPayload(envelope, "voice_note");
+    await api.linkMessageMedia(messageId, uploaded.mediaId);
+    setStatus("Encrypted voice note sent");
+  }
+
+  function tryOpenMedia(plaintext: string) {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (ev) => chunks.push(ev.data);
-      setRecording(true);
-      recorder.start();
-      await new Promise((r) => setTimeout(r, 2500));
-      await new Promise<void>((resolve) => {
-        recorder.onstop = () => resolve();
-        recorder.stop();
-      });
-      stream.getTracks().forEach((t) => t.stop());
-      setRecording(false);
-      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      const uploaded = await encryptAndUploadMedia(bytes, "voice_note", blob.type, 3);
-      const envelope = JSON.stringify({
-        media_id: uploaded.mediaId,
-        media_key: encodePublicKey(uploaded.mediaKey),
-        nonce: encodePublicKey(uploaded.nonce),
-      });
-      const messageId = await sendEncryptedPayload(envelope, "voice_note");
-      await api.linkMessageMedia(messageId, uploaded.mediaId);
-      setStatus("Encrypted voice note sent");
-    } catch (err) {
-      setRecording(false);
-      setError(err instanceof Error ? err.message : "Voice note failed");
+      const parsed = JSON.parse(plaintext) as {
+        media_id?: string;
+        media_key?: string;
+        nonce?: string;
+        mime?: string;
+      };
+      if (parsed.media_id && parsed.media_key && parsed.nonce) {
+        setViewer({
+          mediaId: parsed.media_id,
+          mediaKey: parsed.media_key,
+          nonce: parsed.nonce,
+          mime: parsed.mime,
+        });
+      }
+    } catch {
+      /* not media */
     }
+  }
+
+  function deliveryLabel(d?: UiDelivery): string {
+    if (!d) return "";
+    return copy.delivery[d] ?? "";
   }
 
   return (
     <PrivacyShield>
-    <main
-      id="main"
-      style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}
-    >
-      <Panel title={`Chat with ${partnerName}`}>
-        <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
-          Messages are encrypted on this device before upload. The server only sees ciphertext.
-        </p>
-        <p
-          aria-live="polite"
-          style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}
-        >
-          Presence: {presence}
-          {typing ? " · partner is typing" : ""}
-          {callStatus ? ` · ${callStatus}` : ""}
-        </p>
-        <div
-          role="log"
-          aria-label="Message history"
-          aria-relevant="additions"
-          style={{
-            margin: "1rem 0",
-            maxHeight: 280,
-            overflow: "auto",
-            display: "grid",
-            gap: "0.5rem",
-          }}
-        >
-          {messages.length === 0 ? (
-            <p style={{ color: "var(--qp-ink-muted)" }}>No messages yet.</p>
-          ) : (
-            messages.map((m) => (
-              <article
-                key={m.message_id}
-                aria-label={`Message at ${m.created_at}`}
-                style={{
-                  padding: "0.65rem 0.8rem",
-                  borderRadius: 12,
-                  background: "rgba(0,0,0,0.22)",
-                  fontSize: "0.85rem",
-                  wordBreak: "break-word",
-                }}
-              >
-                <div style={{ color: "var(--qp-ink-muted)", fontSize: "0.75rem" }}>
-                  <time dateTime={m.created_at}>{m.created_at}</time>
-                </div>
-                {m.plaintext ? (
-                  <SafeLinkCard text={m.plaintext} />
-                ) : m.decrypt_error ? (
-                  <div style={{ color: "var(--qp-danger)" }} role="alert">
-                    Unable to decrypt securely
-                  </div>
-                ) : (
-                  <div style={{ color: "var(--qp-ink-muted)" }}>
-                    Encrypted message (ciphertext preview): {m.ciphertext.slice(0, 48)}…
-                  </div>
-                )}
-              </article>
-            ))
-          )}
-        </div>
-        <form onSubmit={send} style={{ display: "grid", gap: "0.75rem" }} aria-label="Compose message">
-          <TextField
-            label="Message"
-            placeholder="Write something private"
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              emitTyping(true);
-              if (typingTimer.current) clearTimeout(typingTimer.current);
-              typingTimer.current = setTimeout(() => emitTyping(false), 1500);
+      <CallOverlay controller={callRef.current} partnerName={partnerName} />
+      <MediaViewer
+        open={Boolean(viewer)}
+        mediaId={viewer?.mediaId ?? null}
+        mediaKey={viewer?.mediaKey ?? null}
+        nonce={viewer?.nonce ?? null}
+        mimeHint={viewer?.mime}
+        onClose={() => setViewer(null)}
+      />
+      <main
+        id="main"
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          flexDirection: "column",
+          padding: "1rem",
+          maxWidth: 960,
+          margin: "0 auto",
+          width: "100%",
+          boxSizing: "border-box",
+        }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const file = e.dataTransfer.files?.[0] ?? null;
+          if (file) void onPickFile(file, false);
+        }}
+      >
+        <Panel title={`Chat with ${partnerName}`}>
+          <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
+            {copy.security.encrypted}. The server only sees ciphertext.
+          </p>
+          <OfflineBanner online={online} />
+          {dragOver ? (
+            <p style={{ color: "var(--qp-accent)" }} aria-live="polite">
+              Drop file to encrypt & send
+            </p>
+          ) : null}
+          {pageState === "loading" ? <AsyncStateView state="loading" /> : null}
+          {pageState === "failed" ? (
+            <AsyncStateView
+              state="failed"
+              description={error ?? undefined}
+              onRetry={() => window.location.reload()}
+            />
+          ) : null}
+          {syncing ? <AsyncStateView state="loading" title="Syncing" description="Updating conversation…" /> : null}
+          <p aria-live="polite" style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
+            Presence: {presence}
+            {typing ? " · partner is typing" : ""}
+            {` · ${wsLabel}`}
+            {uploadStatus ? ` · Upload: ${uploadStatus}` : ""}
+          </p>
+          <div
+            role="log"
+            aria-label="Message history"
+            aria-relevant="additions"
+            style={{
+              margin: "1rem 0",
+              flex: 1,
+              minHeight: "min(55vh, 520px)",
+              maxHeight: "min(65vh, 640px)",
+              overflow: "auto",
+              display: "grid",
+              gap: "0.5rem",
+              alignContent: "start",
             }}
-          />
-          <Button type="submit" disabled={!ready}>
-            Encrypt & send
-          </Button>
-        </form>
-        {stickerKeys.length ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.75rem" }}>
-            {stickerKeys.map((key) => (
-              <Button key={key} variant="ghost" type="button" onClick={() => sendSticker(key)}>
-                {key}
-              </Button>
-            ))}
+          >
+            {ready && visibleMessages.length === 0 ? (
+              <AsyncStateView
+                state="empty"
+                title="No messages yet"
+                description="Say hello — messages are end-to-end encrypted."
+              />
+            ) : (
+              visibleMessages.map((m) => {
+                const body = displayBody(m);
+                const reacts = reactionsForMessage(messages, m.message_id);
+                return (
+                  <article
+                    key={m.message_id}
+                    aria-label={`Message at ${m.created_at}`}
+                    style={{
+                      padding: "0.65rem 0.8rem",
+                      borderRadius: 12,
+                      background: "rgba(0,0,0,0.22)",
+                      fontSize: "0.85rem",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    <div style={{ color: "var(--qp-ink-muted)", fontSize: "0.75rem" }}>
+                      <time dateTime={m.created_at}>{m.created_at}</time>
+                      {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
+                    </div>
+                    {body ? (
+                      <>
+                        <SafeLinkCard text={body} />
+                        {m.plaintext?.includes("media_id") ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => tryOpenMedia(m.plaintext!)}
+                            aria-label="Open attachment"
+                          >
+                            Open securely
+                          </Button>
+                        ) : null}
+                      </>
+                    ) : m.decrypt_error ? (
+                      <div style={{ color: "var(--qp-danger)" }} role="alert">
+                        Unable to decrypt securely
+                      </div>
+                    ) : m.delivery === "queued" ||
+                      m.delivery === "sending" ||
+                      m.delivery === "retrying" ? (
+                      <div style={{ color: "var(--qp-ink-muted)" }}>Encrypted message queued…</div>
+                    ) : (
+                      <div style={{ color: "var(--qp-ink-muted)" }}>Encrypted message</div>
+                    )}
+                    {reacts.size > 0 ? (
+                      <div style={{ marginTop: "0.35rem", display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                        {[...reacts.entries()].map(([emoji, count]) => (
+                          <span
+                            key={emoji}
+                            style={{
+                              background: "rgba(255,255,255,0.08)",
+                              borderRadius: 999,
+                              padding: "0.15rem 0.45rem",
+                              fontSize: "0.8rem",
+                            }}
+                          >
+                            {emoji}
+                            {count > 1 ? ` ${count}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div style={{ marginTop: "0.35rem", display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setReactTarget(reactTarget === m.message_id ? null : m.message_id)}
+                        aria-label="Add reaction"
+                      >
+                        React
+                      </Button>
+                      {m.delivery === "failed" ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => void retryFailed(m.message_id)}
+                          aria-label="Retry sending message"
+                        >
+                          Try again
+                        </Button>
+                      ) : null}
+                    </div>
+                    {reactTarget === m.message_id ? (
+                      <div
+                        role="group"
+                        aria-label="Choose reaction"
+                        style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem", flexWrap: "wrap" }}
+                      >
+                        {REACTION_EMOJIS.map((emoji) => (
+                          <Button
+                            key={emoji}
+                            type="button"
+                            variant="ghost"
+                            onClick={() => void sendReaction(m.message_id, emoji, "add")}
+                            aria-label={`React with ${emoji}`}
+                          >
+                            {emoji}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })
+            )}
           </div>
-        ) : null}
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.75rem" }}>
-          <label style={{ cursor: "pointer" }}>
-            <span
-              style={{
-                display: "inline-block",
-                padding: "0.45rem 0.8rem",
-                borderRadius: 10,
-                background: "rgba(0,0,0,0.22)",
-                fontSize: "0.85rem",
-              }}
-            >
-              Attach file
-            </span>
-            <input
-              type="file"
-              hidden
-              onChange={(e) => onPickFile(e.target.files?.[0] ?? null, false)}
-            />
-          </label>
-          <label style={{ cursor: "pointer" }}>
-            <span
-              style={{
-                display: "inline-block",
-                padding: "0.45rem 0.8rem",
-                borderRadius: 10,
-                background: "rgba(0,0,0,0.22)",
-                fontSize: "0.85rem",
-              }}
-            >
-              Snap
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => onPickFile(e.target.files?.[0] ?? null, true)}
-            />
-          </label>
-          <Button type="button" variant="ghost" disabled={recording || !ready} onClick={toggleVoiceNote}>
-            {recording ? "Recording…" : "Voice note (2.5s)"}
-          </Button>
-        </div>
-        {status ? <p style={{ color: "var(--qp-accent)" }}>{status}</p> : null}
-        {error ? <p style={{ color: "var(--qp-danger)" }}>{error}</p> : null}
-        <div style={{ marginTop: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-          <Button variant="ghost" type="button" disabled={!ready} onClick={() => startCall("audio")}>
-            Audio call
-          </Button>
-          <Button variant="ghost" type="button" disabled={!ready} onClick={() => startCall("video")}>
-            Video call
-          </Button>
-          {callId ? (
-            <Button variant="danger" type="button" onClick={hangup}>
-              End call
+          {ready ? (
+            <Button type="button" variant="ghost" onClick={() => void loadOlder()} disabled={syncing}>
+              Load older messages
             </Button>
           ) : null}
-          <Button variant="ghost" onClick={() => router.push("/settings")}>
-            Settings
-          </Button>
-          <Button variant="ghost" onClick={() => router.push("/devices")}>
-            Devices
-          </Button>
-        </div>
-      </Panel>
-    </main>
+          <form onSubmit={send} style={{ display: "grid", gap: "0.75rem" }} aria-label="Compose message">
+            <TextField
+              label="Message"
+              placeholder="Write something private"
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                emitTyping(true);
+                if (typingTimer.current) clearTimeout(typingTimer.current);
+                typingTimer.current = setTimeout(() => emitTyping(false), 1500);
+              }}
+            />
+            <Button type="submit" disabled={!ready}>
+              Encrypt & send
+            </Button>
+          </form>
+          {stickerKeys.length ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.75rem" }}>
+              {stickerKeys.map((key) => (
+                <Button key={key} variant="ghost" type="button" onClick={() => sendSticker(key)}>
+                  {key}
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.75rem" }}>
+            <label style={{ cursor: "pointer" }}>
+              <span
+                style={{
+                  display: "inline-block",
+                  padding: "0.45rem 0.8rem",
+                  borderRadius: 10,
+                  background: "rgba(0,0,0,0.22)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                Attach file
+              </span>
+              <input
+                type="file"
+                hidden
+                onChange={(e) => onPickFile(e.target.files?.[0] ?? null, false)}
+              />
+            </label>
+            <label style={{ cursor: "pointer" }}>
+              <span
+                style={{
+                  display: "inline-block",
+                  padding: "0.45rem 0.8rem",
+                  borderRadius: 10,
+                  background: "rgba(0,0,0,0.22)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                Snap
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => onPickFile(e.target.files?.[0] ?? null, true)}
+              />
+            </label>
+            {uploadStatus === "UPLOADING" || uploadStatus === "ENCRYPTING" ? (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  uploadAbortRef.current?.abort();
+                  setUploadStatus("CANCELLED");
+                }}
+              >
+                Cancel upload
+              </Button>
+            ) : null}
+          </div>
+          <div style={{ marginTop: "0.75rem" }}>
+            <VoiceRecorder disabled={!ready} onRecorded={sendVoiceBlob} />
+          </div>
+          {status ? (
+            <p style={{ color: "var(--qp-accent)" }} aria-live="polite">
+              {status}
+            </p>
+          ) : null}
+          {error ? (
+            <p style={{ color: "var(--qp-danger)" }} role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div style={{ marginTop: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={!ready}
+              onClick={() => void startCall("audio")}
+              aria-label="Start audio call"
+            >
+              Audio call
+            </Button>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={!ready}
+              onClick={() => void startCall("video")}
+              aria-label="Start video call"
+            >
+              Video call
+            </Button>
+            <Button variant="ghost" onClick={() => router.push("/settings")}>
+              Settings
+            </Button>
+            <Button variant="ghost" onClick={() => router.push("/devices")}>
+              Devices
+            </Button>
+          </div>
+        </Panel>
+      </main>
     </PrivacyShield>
   );
+}
+
+function upsertLocal(a: SyncedChatMessage[], b: SyncedChatMessage[]): SyncedChatMessage[] {
+  const map = new Map<string, SyncedChatMessage>();
+  for (const m of a) map.set(m.message_id, m);
+  for (const m of b) {
+    const prev = map.get(m.message_id);
+    map.set(m.message_id, prev ? { ...prev, ...m, plaintext: prev.plaintext ?? m.plaintext } : m);
+  }
+  return [...map.values()].sort((x, y) => y.created_at.localeCompare(x.created_at));
 }

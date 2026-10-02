@@ -125,6 +125,51 @@ test("X3DH session: encrypt/decrypt round-trip + replay/tamper rejection", async
   );
 });
 
+test("Module 69: concurrent encrypt on same session does not corrupt counters", async () => {
+  const aliceId = generateIdentityKeyPair();
+  const bobId = generateIdentityKeyPair();
+  const bobSpk = generateSignedPreKey(bobId.privateKey, 1);
+  const bobOtps = generateOneTimePreKeys(1, 20);
+  const bobPrekeys: LocalPreKeyMaterial = {
+    signedPreKey: bobSpk,
+    oneTimePreKeys: new Map(bobOtps.map((o) => [o.keyId, o])),
+  };
+  const aliceStore = new MemorySessionStore();
+  const bobStore = new MemorySessionStore();
+  const alice = new X3DHSessionProtocol(
+    aliceStore,
+    makeDeviceStore(aliceId, {
+      signedPreKey: generateSignedPreKey(aliceId.privateKey, 1),
+      oneTimePreKeys: new Map(),
+    }),
+  );
+  const bob = new X3DHSessionProtocol(bobStore, makeDeviceStore(bobId, bobPrekeys));
+  const bobDeviceId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+  const aliceDeviceId = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+  await alice.processPreKeyBundle({
+    deviceId: bobDeviceId,
+    identityKey: bobId.publicKey,
+    signedPreKey: {
+      keyId: bobSpk.keyId,
+      publicKey: bobSpk.publicKey,
+      signature: bobSpk.signature,
+    },
+    oneTimePreKey: { keyId: bobOtps[0]!.keyId, publicKey: bobOtps[0]!.publicKey },
+  });
+
+  const payloads = ["m0", "m1", "m2", "m3", "m4"].map((s) => new TextEncoder().encode(s));
+  const sealed = await Promise.all(payloads.map((p) => alice.encrypt(bobDeviceId, p)));
+  const opened = [];
+  for (const s of sealed) {
+    opened.push(new TextDecoder().decode(await bob.decrypt(aliceDeviceId, s.ciphertext, s.protocolHeader)));
+  }
+  assert.deepEqual(opened.sort(), ["m0", "m1", "m2", "m3", "m4"]);
+  assert.equal(await alice.getSessionState(bobDeviceId), "ACTIVE");
+  await alice.revokeSession(bobDeviceId);
+  assert.equal(await alice.getSessionState(bobDeviceId), "REVOKED");
+  await assert.rejects(() => alice.encrypt(bobDeviceId, payloads[0]!), /SESSION_INVALID/);
+});
+
 test("X3DH rejects key substitution on signed prekey", async () => {
   const aliceId = generateIdentityKeyPair();
   const bobId = generateIdentityKeyPair();

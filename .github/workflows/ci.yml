@@ -10,7 +10,54 @@ permissions:
   contents: read
 
 jobs:
+  security-gate:
+    name: SECURITY_GATE
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install (lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: SAST
+        run: bash scripts/ci/sast-scan.sh
+
+      - name: IaC scan
+        run: bash scripts/ci/iac-scan.sh
+
+      - name: Dependency audit + gate aggregator
+        run: node scripts/ci/security-gate.mjs
+
+      - name: SBOM
+        run: bash scripts/ci/sbom.sh
+
+      - name: Upload security artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-gate-${{ github.sha }}
+          path: .ci-artifacts/
+          if-no-files-found: warn
+
   build-test:
+    name: build-test
+    needs: security-gate
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -68,11 +115,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Secret scan (gitleaks)
-        uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
       - uses: pnpm/action-setup@v4
         with:
           version: 10.26.2
@@ -85,32 +127,41 @@ jobs:
       - name: Install (lockfile)
         run: pnpm install --frozen-lockfile
 
-      - name: Dependency audit (high+)
-        run: pnpm audit --audit-level=high
-        continue-on-error: true
-        # Advisory until Module 33 severity policy fully triaged; failures logged, do not silently hide.
-
       - name: Build packages
         run: |
           pnpm --filter @quepii/types build
           pnpm --filter @quepii/crypto build
           pnpm --filter @quepii/shared build
+          pnpm --filter @quepii/tokens build
           pnpm --filter @quepii/config build
           pnpm --filter @quepii/validation build
           pnpm --filter @quepii/protocol build
+          pnpm --filter @quepii/ui build
 
       - name: Typecheck
         run: |
           pnpm --filter @quepii/api typecheck
           pnpm --filter @quepii/worker typecheck
+          pnpm --filter @quepii/web typecheck
+          pnpm --filter @quepii/mobile typecheck
 
       - name: Unit tests
         run: |
           pnpm --filter @quepii/crypto test
           pnpm --filter @quepii/shared test
+          pnpm --filter @quepii/tokens test
           pnpm --filter @quepii/config test
           pnpm --filter @quepii/api test
           pnpm --filter @quepii/worker test
+
+      - name: Observability alert self-test
+        run: node scripts/observability/alert-selftest.mjs
+
+      - name: Client performance budgets
+        run: pnpm perf:client-budgets
+
+      - name: Accessibility static self-test
+        run: pnpm a11y:selftest
 
       - name: Migrate
         run: pnpm db:migrate
@@ -132,10 +183,38 @@ jobs:
       - name: Security regression tests
         run: pnpm --filter @quepii/api test:security
 
+      - name: API E2E journeys (smoke)
+        run: pnpm --filter @quepii/api test:e2e
+
+      - name: API ↔ frontend contract tests
+        run: pnpm --filter @quepii/api test:contract
+
+      - name: Cross-platform / final regression (API)
+        run: pnpm --filter @quepii/api test:regression
+
+      - name: Crypto interoperability regression
+        run: pnpm --filter @quepii/crypto test
+
       - name: Build API container
-        run: docker build -f infrastructure/docker/api.Dockerfile -t quepii-api:ci .
+        run: docker build -f infrastructure/docker/api.Dockerfile -t "quepii-api:${GITHUB_SHA}" .
 
       - name: Container config sanity
         run: |
-          docker image inspect quepii-api:ci --format '{{.Config.User}}' | grep -E 'quepii|[0-9]'
-          docker run --rm --entrypoint '' quepii-api:ci sh -c 'test ! -f /.env && test ! -f /app/.env && echo no_env_in_image'
+          docker image inspect "quepii-api:${GITHUB_SHA}" --format '{{.Config.User}}' | grep -E 'quepii|[0-9]'
+          docker run --rm --entrypoint '' "quepii-api:${GITHUB_SHA}" sh -c 'test ! -f /.env && test ! -f /app/.env && echo no_env_in_image'
+
+      - name: Container vulnerability scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: false
+        with:
+          image-ref: "quepii-api:${{ github.sha }}"
+          format: table
+          exit-code: "1"
+          severity: CRITICAL
+          ignore-unfixed: true
+          # Fail closed on CRITICAL. Document exceptions in ci/security-exceptions.json if needed.
+
+      - name: Terraform validate
+        run: |
+          docker run --rm -v "$PWD/infrastructure/terraform:/tf" -w /tf hashicorp/terraform:1.9 init -backend=false
+          docker run --rm -v "$PWD/infrastructure/terraform:/tf" -w /tf hashicorp/terraform:1.9 validate

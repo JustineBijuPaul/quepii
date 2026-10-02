@@ -29,11 +29,13 @@ export function clearSession() {
   sessionStorage.removeItem("quepii_app_lock_pin_hash_v1");
 }
 
-/** Full local logout cleanup: tokens + crypto IDB + offline outbox (caller awaits). */
+/** Full local logout cleanup: tokens + crypto/sessions IDB + offline outbox + sync cursors. */
 export async function clearLocalClientState() {
   clearSession();
   const { wipeDeviceKeys } = await import("./keystore");
   const { clearOutbox } = await import("./offline-queue");
+  const { clearSyncState } = await import("./sync-state");
   await wipeDeviceKeys().catch(() => undefined);
   await clearOutbox().catch(() => undefined);
+  await clearSyncState().catch(() => undefined);
 }

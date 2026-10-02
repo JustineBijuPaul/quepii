@@ -38,7 +38,11 @@
         "INTERNET",
         "VIBRATE",
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "ACCESS_NETWORK_STATE",
+        "BLUETOOTH",
+        "BLUETOOTH_CONNECT",
+        "BLUETOOTH_ADMIN"
       ],
       "allowBackup": false,
       "usesCleartextTraffic": false,
@@ -53,6 +57,16 @@
               "pathPrefix": "/connect"
             },
             {
+              "scheme": "https",
+              "host": "quepii.app",
+              "pathPrefix": "/auth/reset"
+            },
+            {
+              "scheme": "https",
+              "host": "quepii.app",
+              "pathPrefix": "/auth/forgot"
+            },
+            {
               "scheme": "quepii",
               "host": "*"
             }
@@ -64,6 +78,32 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Quepii needs photo access to send encrypted attachments."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Quepii needs the microphone for encrypted voice notes."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Quepii uses Face ID to unlock the app."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#3ecf8e",
+          "defaultChannel": "quepii-default"
+        }
+      ],
       [
         "expo-build-properties",
         {

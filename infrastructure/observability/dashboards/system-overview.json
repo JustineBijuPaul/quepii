@@ -1,0 +1,16 @@
+{
+  "title": "Quepii System Overview",
+  "uid": "quepii-system",
+  "tags": ["quepii", "privacy-safe"],
+  "description": "No message plaintext. Counters and latency only.",
+  "panels": [
+    { "title": "API readiness", "targets": ["quepii_ready"] },
+    { "title": "Request rate", "targets": ["http_request_total"] },
+    { "title": "Error rate 5xx", "targets": ["http_request_error_total{class=\"5xx\"}"] },
+    { "title": "p95 latency", "targets": ["http_request_duration_ms_p95"] },
+    { "title": "WS local connections", "targets": ["ws_local_connections"] },
+    { "title": "Push outbox depth", "targets": ["push_outbox_depth"] },
+    { "title": "DB/Redis health", "targets": ["quepii_health_postgresql", "quepii_health_redis"] },
+    { "title": "Backup last success age", "targets": ["quepii_backup_last_success_age_seconds"] }
+  ]
+}

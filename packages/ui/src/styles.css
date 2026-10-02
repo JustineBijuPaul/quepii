@@ -1,3 +1,4 @@
+/* Keep in sync with @quepii/tokens (Module 90). Dark theme is the only shipped palette. */
 :root {
   --qp-bg-0: #0f1419;
   --qp-bg-1: #1a222c;
@@ -6,7 +7,13 @@
   --qp-ink-muted: #a8b0b8;
   --qp-accent: #3ecf8e;
   --qp-accent-dim: #2a9d6a;
+  --qp-accent-ink: #06140d;
   --qp-danger: #e85d5d;
+  --qp-warn: #e0a354;
+  --qp-success: #3ecf8e;
+  --qp-info: #6eb6ff;
+  --qp-border: rgba(255, 255, 255, 0.12);
+  --qp-surface: rgba(255, 255, 255, 0.04);
   --qp-radius: 14px;
   --qp-font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
   --qp-font-body: "Figtree", "Segoe UI", sans-serif;
@@ -15,6 +22,7 @@
   --qp-space-3: 1rem;
   --qp-space-4: 1.5rem;
   --qp-space-5: 2.5rem;
+  color-scheme: dark;
 }
 
 * {

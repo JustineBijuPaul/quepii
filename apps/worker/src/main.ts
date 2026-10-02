@@ -9,6 +9,7 @@ import {
   isUnsafePushOutboxPayload,
   shouldDeadLetter,
 } from "./job-policy.js";
+import { deliverPush, pushRetryDelaySeconds } from "./push-adapters.js";
 
 const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
 const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 3, lazyConnect: true });
@@ -106,31 +107,139 @@ async function expireStaleCalls() {
 
 /**
  * Drain push outbox — payloads are already minimal (no plaintext).
- * Provider adapters plug in here; for now acknowledge by trimming.
+ * Module 66: FCM / APNs / Web Push / Expo adapters with retry + dead-letter.
  */
 async function processPushOutbox() {
   let processed = 0;
+  let failed = 0;
   for (let i = 0; i < 50; i += 1) {
     const item = await redis.rpop("push:outbox");
     if (!item) break;
     try {
       const parsed = JSON.parse(item) as {
-        payload?: { type?: string; body?: string };
+        provider?: string;
+        token?: string;
+        token_id?: string;
+        device_id?: string;
         token_fp?: string;
+        attempts?: number;
+        payload?: {
+          type?: string;
+          title?: string;
+          body?: string;
+          conversation_id?: string;
+          message_id?: string;
+          call_id?: string;
+          event_id?: string;
+        };
       };
-      // Fail closed if unexpected plaintext sentinel patterns appear
-      if (isUnsafePushOutboxPayload(item)) {
+      // Scan payload fields only — never require raw tokens in Redis.
+      const payloadScan = JSON.stringify(parsed.payload ?? {});
+      if (isUnsafePushOutboxPayload(payloadScan) || isUnsafePushOutboxPayload(item)) {
         log("push_outbox_rejected", { reason: "sentinel_detected", token_fp: parsed.token_fp });
+        await redis.lpush(
+          "push:deadletter",
+          JSON.stringify({ at: new Date().toISOString(), reason: "unsafe", token_fp: parsed.token_fp }),
+        );
         continue;
       }
-      // Dev sink: mark delivered. Production: FCM/APNs/WebPush adapters.
-      processed += 1;
-      void parsed.payload?.type;
+
+      let deliveryToken = parsed.token ?? "";
+      if (!deliveryToken && parsed.token_id) {
+        const tok = await pool.query(
+          `SELECT token FROM device_push_tokens
+           WHERE id = $1 AND revoked_at IS NULL`,
+          [parsed.token_id],
+        );
+        deliveryToken = (tok.rows[0]?.token as string | undefined) ?? "";
+      }
+      if (!deliveryToken) {
+        failed += 1;
+        log("push_delivery_failed", {
+          reason: "missing_token",
+          permanent: true,
+          token_fp: parsed.token_fp,
+        });
+        continue;
+      }
+
+      const attempts = (parsed.attempts ?? 0) + 1;
+      const result = await deliverPush({
+        provider: parsed.provider ?? "fcm",
+        token: deliveryToken,
+        token_fp: parsed.token_fp,
+        payload: parsed.payload ?? {},
+        attempts,
+      });
+
+      if (result.ok) {
+        processed += 1;
+        log("push_delivery_success", {
+          provider: result.provider,
+          token_fp: parsed.token_fp,
+          type: parsed.payload?.type,
+        });
+        continue;
+      }
+
+      if (result.permanent || shouldDeadLetter(attempts)) {
+        failed += 1;
+        log("push_delivery_failed", {
+          provider: result.provider,
+          reason: result.reason,
+          permanent: result.permanent,
+          token_fp: parsed.token_fp,
+        });
+        await redis.lpush(
+          "push:deadletter",
+          JSON.stringify({
+            at: new Date().toISOString(),
+            reason: result.reason,
+            provider: result.provider,
+            token_fp: parsed.token_fp,
+            type: parsed.payload?.type,
+          }),
+        );
+        await redis.ltrim("push:deadletter", 0, 499);
+        // Revoke invalid tokens
+        if (result.permanent && parsed.token_id) {
+          await pool.query(
+            `UPDATE device_push_tokens SET revoked_at = now()
+             WHERE id = $1 AND revoked_at IS NULL`,
+            [parsed.token_id],
+          );
+        }
+        continue;
+      }
+
+      // Transient — requeue with backoff marker (simple delayed list)
+      const delay = pushRetryDelaySeconds(attempts);
+      parsed.attempts = attempts;
+      await redis.zadd(
+        "push:retry",
+        Date.now() + delay * 1000,
+        JSON.stringify(parsed),
+      );
+      log("push_delivery_retry", {
+        provider: result.provider,
+        reason: result.reason,
+        attempts,
+        delay_s: delay,
+        token_fp: parsed.token_fp,
+      });
     } catch {
       log("push_outbox_malformed", {});
     }
   }
-  if (processed) log("push_outbox_processed", { processed });
+
+  // Promote due retries
+  const due = await redis.zrangebyscore("push:retry", 0, Date.now(), "LIMIT", 0, 25);
+  for (const row of due) {
+    await redis.zrem("push:retry", row);
+    await redis.lpush("push:outbox", row);
+  }
+
+  if (processed || failed) log("push_outbox_processed", { processed, failed });
 }
 
 async function claimDeletionJob() {

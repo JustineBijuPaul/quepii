@@ -42,11 +42,14 @@ const nextConfig: NextConfig = {
   output: "standalone",
   transpilePackages: [
     "@quepii/ui",
+    "@quepii/tokens",
     "@quepii/api-client",
     "@quepii/crypto",
     "@quepii/types",
     "@quepii/shared",
   ],
+  // Bundle analysis: install @next/bundle-analyzer when needed, then wrap this config.
+  // Prefer scripts/perf/client-budgets.mjs for CI-safe size budgets (Module 89).
   headers: async () => [
     {
       source: "/(.*)",

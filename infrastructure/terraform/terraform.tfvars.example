@@ -1,0 +1,12 @@
+# Copy to terraform.tfvars (gitignored) — never commit real values.
+tenancy_ocid     = "ocid1.tenancy.oc1..REPLACE"
+compartment_ocid = "ocid1.compartment.oc1..REPLACE"
+user_ocid        = "ocid1.user.oc1..REPLACE"
+fingerprint      = "aa:bb:cc:..."
+private_key_path = "~/.oci/oci_api_key.pem"
+region           = "eu-frankfurt-1"
+environment      = "production"
+enable_network_resources = false
+enable_iam_resources     = false
+enable_vault_resources   = false
+enable_data_resources    = false

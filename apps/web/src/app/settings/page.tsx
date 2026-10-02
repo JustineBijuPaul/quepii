@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
@@ -11,6 +11,8 @@ import {
   setLocalUnlockPin,
   type AppLockConfig,
 } from "@/lib/privacy-lock";
+import { uploadEncryptedAvatar } from "@/lib/avatar";
+import { userFacingMessage } from "@/lib/user-facing-error";
 
 type Privacy = {
   read_receipts: boolean;
@@ -38,11 +40,17 @@ const AUTO_LOCK_OPTIONS = [0, 30, 60, 300, 900] as const;
 
 export default function SettingsPage() {
   const router = useRouter();
+  const fileRef = useRef<HTMLInputElement>(null);
   const [privacy, setPrivacy] = useState<Privacy | null>(null);
   const [security, setSecurity] = useState<Security | null>(null);
   const [notif, setNotif] = useState<Notif | null>(null);
   const [pin, setPin] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState("");
+  const [username, setUsername] = useState("");
+  const [avatarMediaId, setAvatarMediaId] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [profileBusy, setProfileBusy] = useState(false);
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -55,10 +63,16 @@ export default function SettingsPage() {
       fetch(`${base}/v1/privacy/settings`, { headers }).then((r) => r.json()),
       api.getSecuritySettings().catch(() => null),
       api.getNotificationPreferences().catch(() => null),
-    ]).then(([p, s, n]) => {
+      api.getProfile().catch(() => null),
+    ]).then(([p, s, n, me]) => {
       setPrivacy(p);
       if (s) setSecurity(s as Security);
       if (n) setNotif(n as Notif);
+      if (me) {
+        setDisplayName(me.display_name ?? "");
+        setUsername(me.username ?? "");
+        setAvatarMediaId(me.profile_photo?.media_id ?? null);
+      }
       const local = loadLockConfig();
       if (s) {
         local.enabled = Boolean((s as Security).app_lock_enabled);
@@ -68,6 +82,44 @@ export default function SettingsPage() {
       }
     });
   }, [router]);
+
+  async function saveProfile() {
+    if (profileBusy) return;
+    setProfileBusy(true);
+    setStatus(null);
+    try {
+      const updated = await api.updateProfile({
+        display_name: displayName.trim() || undefined,
+        username: username.trim() || undefined,
+      });
+      setDisplayName(updated.display_name ?? "");
+      setUsername(updated.username ?? "");
+      setStatus("Profile updated");
+    } catch (err) {
+      setStatus(userFacingMessage(err, "Couldn't update profile"));
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
+  async function onAvatarFile(file: File | null) {
+    if (!file || avatarBusy) return;
+    setAvatarBusy(true);
+    setStatus(null);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const result = await uploadEncryptedAvatar(buf, file.type, {
+        onProgress: (s) => setStatus(`Avatar: ${s.toLowerCase()}…`),
+      });
+      setAvatarMediaId(result.mediaId);
+      setStatus("Avatar updated (encrypted; key stays on this device)");
+    } catch (err) {
+      setStatus(userFacingMessage(err, "Avatar upload failed"));
+    } finally {
+      setAvatarBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
 
   async function togglePrivacy(key: keyof Privacy) {
     if (!privacy) return;
@@ -109,6 +161,73 @@ export default function SettingsPage() {
           Safer defaults apply when settings cannot be loaded. Notification previews stay generic by
           default. Web cannot guarantee screenshot prevention.
         </p>
+
+        <div style={{ marginBottom: "1.5rem", display: "grid", gap: "0.65rem" }}>
+          <h3 style={{ margin: 0 }}>Profile</h3>
+          <p style={{ margin: 0, color: "var(--qp-ink-muted)", fontSize: "0.9rem" }}>
+            Visible to your partner only. Avatar ciphertext is private; decryption keys stay on-device.
+          </p>
+          <TextField
+            label="Display name"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            autoComplete="nickname"
+          />
+          <TextField
+            label="Username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            autoComplete="username"
+            placeholder="optional_handle"
+          />
+          <Button type="button" onClick={saveProfile} disabled={profileBusy}>
+            {profileBusy ? "Saving…" : "Save profile"}
+          </Button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              style={{ display: "none" }}
+              onChange={(e) => void onAvatarFile(e.target.files?.[0] ?? null)}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={avatarBusy}
+              onClick={() => fileRef.current?.click()}
+            >
+              {avatarBusy ? "Uploading…" : "Upload avatar"}
+            </Button>
+            {avatarMediaId ? (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={avatarBusy}
+                onClick={async () => {
+                  setAvatarBusy(true);
+                  try {
+                    await api.clearAvatar();
+                    setAvatarMediaId(null);
+                    setStatus("Avatar removed");
+                  } catch (err) {
+                    setStatus(userFacingMessage(err, "Couldn't remove avatar"));
+                  } finally {
+                    setAvatarBusy(false);
+                  }
+                }}
+              >
+                Remove avatar
+              </Button>
+            ) : null}
+            {avatarMediaId ? (
+              <span style={{ fontSize: "0.8rem", color: "var(--qp-ink-muted)" }}>
+                Avatar set
+              </span>
+            ) : null}
+          </div>
+        </div>
+
         {privacy ? (
           <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.75rem" }}>
             {(Object.keys(privacy) as Array<keyof Privacy>).map((key) => (
@@ -207,6 +326,15 @@ export default function SettingsPage() {
         ) : null}
 
         {status ? <p style={{ color: "var(--qp-accent)" }}>{status}</p> : null}
+        <div style={{ marginTop: "1rem" }}>
+          <p style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
+            Session tokens stay in this browser tab&apos;s session storage. Device keys and encrypted
+            outbox live in IndexedDB. See Devices to revoke other sessions.
+          </p>
+          <Button variant="ghost" onClick={() => router.push("/devices")}>
+            Manage devices
+          </Button>
+        </div>
         <div style={{ marginTop: "1.25rem", display: "flex", gap: "0.5rem" }}>
           <Button variant="ghost" onClick={() => router.push("/chat")}>
             Back to chat
@@ -214,6 +342,11 @@ export default function SettingsPage() {
           <Button
             variant="danger"
             onClick={async () => {
+              try {
+                await api.logout();
+              } catch {
+                /* still wipe local */
+              }
               await clearLocalClientState();
               router.push("/auth");
             }}

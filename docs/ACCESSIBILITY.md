@@ -5,8 +5,8 @@
 **Scope:** Web primary; mobile touch/safe-area notes.  
 **Last reviewed:** 2026-10-01  
 **Source of truth:** `apps/web`, `packages/ui/src/styles.css`, `packages/ui/src/index.tsx`  
-**Implementation status:** NEEDS_PERFECTION  
-**Known limitations:** Automated axe suite not in CI; full screen-reader matrix (NVDA/VoiceOver) manual-only; native mobile a11y labels incomplete.
+**Implementation status:** PARTIAL (Module 96)  
+**Known limitations:** Full screen-reader matrix (NVDA/VoiceOver/TalkBack) manual-only; native mobile a11y labels incomplete; Playwright axe optional.
 
 ---
 
@@ -49,7 +49,8 @@ Accent focus ring and danger text use theme tokens. Touch targets on primary act
 
 | Type | Status |
 | ---- | ------ |
-| Automated axe/Playwright | TESTING_REQUIRED (not yet in CI) |
+| Automated static self-test | `pnpm a11y:selftest` in CI (Module 96) |
+| Automated axe/Playwright | Optional `e2e/web/tests/a11y-smoke.spec.ts` — not mandatory CI |
 | Keyboard smoke (auth/chat/settings) | Manual — skip link + tab order verified in code |
 | Screen reader | Manual follow-up |
 | Reduced motion | CSS present |

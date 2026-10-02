@@ -33,4 +33,7 @@ test("rejects oversized and credentialed URLs", () => {
 test("deep link allowlist", () => {
   assert.equal(parseSafeDeepLink("https://attacker.example/connect").ok, false);
   assert.equal(parseSafeDeepLink("quepii://connect?token=abc").ok, true);
+  const reset = parseSafeDeepLink("https://quepii.app/auth/reset?token=abcdEFGH1234567890_-");
+  assert.equal(reset.ok, true);
+  if (reset.ok) assert.equal(reset.kind, "password_reset");
 });

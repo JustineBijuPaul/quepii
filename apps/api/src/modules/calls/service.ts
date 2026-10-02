@@ -3,12 +3,14 @@ import { AppError, ErrorCodes, newId } from "@quepii/shared";
 import type { CreateCallInput } from "@quepii/validation";
 import { env } from "../../config/env.js";
 import { pool, withTransaction } from "../../infrastructure/db.js";
+import { redis } from "../../infrastructure/redis.js";
 import { hub } from "../../ws/hub.js";
 import { wsEnvelope } from "@quepii/protocol";
 import { setDevicePresence } from "../presence/service.js";
 import { notifyUserDevices } from "../notifications/service.js";
 import { recordSecurityEvent } from "../security/events.js";
 import { assertNotBlocked } from "../blocks/service.js";
+import { recordTurnMetric } from "./metrics.js";
 
 async function activeConnection(userId: string) {
   const result = await pool.query(
@@ -167,12 +169,28 @@ export async function listRecentCalls(auth: { userId: string }) {
 }
 
 /**
- * Short-lived TURN credentials (coturn REST/HMAC style) or STUN-only.
- * Permanent TURN secrets never shipped to clients.
+ * Short-lived TURN credentials (coturn REST/HMAC) or STUN-only.
+ *
+ * Module 68 rules:
+ * - Master TURN secret never leaves the server.
+ * - Production: HMAC ephemeral credentials only (no static username/password to clients).
+ * - Requires authenticated user + active couple connection.
+ * - Rate-limited per user.
+ * - Never log username/credential.
  */
 export async function getTurnCredentials(auth: { userId: string; deviceId: string }) {
   await activeConnection(auth.userId);
-  const ttl = 300;
+
+  const rlKey = `rl:turn-cred:${auth.userId}`;
+  const windowSec = Math.max(1, Math.ceil(env.TURN_CREDENTIAL_RATE_LIMIT_WINDOW_MS / 1000));
+  const count = await redis.incr(rlKey);
+  if (count === 1) await redis.expire(rlKey, windowSec);
+  if (count > env.TURN_CREDENTIAL_RATE_LIMIT_MAX) {
+    recordTurnMetric("credential_denied_rate");
+    throw new AppError(ErrorCodes.RATE_LIMITED, "Too many TURN credential requests.", 429);
+  }
+
+  const ttl = env.TURN_CREDENTIAL_TTL_SECONDS;
   const stun = (env.STUN_URLS ?? "stun:stun.l.google.com:19302")
     .split(",")
     .map((s) => s.trim())
@@ -185,22 +203,90 @@ export async function getTurnCredentials(auth: { userId: string; deviceId: strin
   const servers: Array<{ urls: string[]; username?: string; credential?: string }> = [];
   if (stun.length) servers.push({ urls: stun });
 
-  if (turnUrls.length && env.TURN_CREDENTIAL && env.TURN_USERNAME) {
-    // Local coturn static credentials — returned only over authenticated API, never baked into clients.
+  if (!turnUrls.length) {
+    recordTurnMetric("stun_only");
+    return {
+      ttl,
+      servers,
+      turn_enabled: false,
+      credential_mode: "none" as const,
+      calling: {
+        max_call_duration_seconds: env.CALLING_MAX_CALL_DURATION_SECONDS,
+        ice_gathering_timeout_ms: env.CALLING_ICE_GATHERING_TIMEOUT_MS,
+        connection_timeout_ms: env.CALLING_CONNECTION_TIMEOUT_MS,
+      },
+    };
+  }
+
+  if (!env.TURN_CREDENTIAL) {
+    recordTurnMetric("credential_denied_config");
+    // Production already fails closed at config load when TURN_URLS is set without secret.
+    // Local/dev: return STUN-only rather than breaking call setup entirely.
+    if (env.isProductionLike) {
+      throw new AppError(
+        ErrorCodes.CALL_UNAVAILABLE,
+        "Calling relay is not configured.",
+        503,
+      );
+    }
+    recordTurnMetric("stun_only");
+    return {
+      ttl,
+      servers,
+      turn_enabled: false,
+      credential_mode: "none" as const,
+      calling: {
+        max_call_duration_seconds: env.CALLING_MAX_CALL_DURATION_SECONDS,
+        ice_gathering_timeout_ms: env.CALLING_ICE_GATHERING_TIMEOUT_MS,
+        connection_timeout_ms: env.CALLING_CONNECTION_TIMEOUT_MS,
+      },
+    };
+  }
+
+  const allowStatic =
+    !env.isProductionLike &&
+    Boolean(env.TURN_ALLOW_STATIC_CREDENTIALS) &&
+    Boolean(env.TURN_USERNAME);
+
+  if (allowStatic && env.TURN_USERNAME) {
+    // Local/dev static path — still only via authenticated API, never in client bundles.
     servers.push({
       urls: turnUrls,
       username: env.TURN_USERNAME,
       credential: env.TURN_CREDENTIAL,
     });
-  } else if (turnUrls.length && env.TURN_CREDENTIAL) {
-    // coturn REST/HMAC short-lived credentials (shared secret stays server-side).
-    const expiry = Math.floor(Date.now() / 1000) + ttl;
-    const username = `${expiry}:${auth.userId.slice(0, 8)}:${randomBytes(4).toString("hex")}`;
-    const credential = createHmac("sha1", env.TURN_CREDENTIAL).update(username).digest("base64");
-    servers.push({ urls: turnUrls, username, credential });
+    recordTurnMetric("credential_issued");
+    return {
+      ttl,
+      servers,
+      turn_enabled: true,
+      credential_mode: "static_dev" as const,
+      calling: {
+        max_call_duration_seconds: env.CALLING_MAX_CALL_DURATION_SECONDS,
+        ice_gathering_timeout_ms: env.CALLING_ICE_GATHERING_TIMEOUT_MS,
+        connection_timeout_ms: env.CALLING_CONNECTION_TIMEOUT_MS,
+      },
+    };
   }
 
-  return { ttl, servers };
+  // coturn use-auth-secret / REST API style: username = expiry:opaque, password = HMAC-SHA1
+  const expiry = Math.floor(Date.now() / 1000) + ttl;
+  const username = `${expiry}:${auth.userId.slice(0, 8)}:${auth.deviceId.slice(0, 8)}:${randomBytes(4).toString("hex")}`;
+  const credential = createHmac("sha1", env.TURN_CREDENTIAL).update(username).digest("base64");
+  servers.push({ urls: turnUrls, username, credential });
+  recordTurnMetric("credential_issued");
+
+  return {
+    ttl,
+    servers,
+    turn_enabled: true,
+    credential_mode: "hmac" as const,
+    calling: {
+      max_call_duration_seconds: env.CALLING_MAX_CALL_DURATION_SECONDS,
+      ice_gathering_timeout_ms: env.CALLING_ICE_GATHERING_TIMEOUT_MS,
+      connection_timeout_ms: env.CALLING_CONNECTION_TIMEOUT_MS,
+    },
+  };
 }
 
 export async function expireStaleCalls() {

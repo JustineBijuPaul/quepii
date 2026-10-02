@@ -3,12 +3,22 @@ import { callIceSchema, callSdpSchema, createCallSchema } from "@quepii/validati
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
 import { parseUuidParam } from "../../shared/params.js";
+import { env } from "../../config/env.js";
 import {
   createCall,
   getTurnCredentials,
   listRecentCalls,
   signalCall,
 } from "./service.js";
+
+const turnCredentialRateLimit = {
+  config: {
+    rateLimit: {
+      max: env.TURN_CREDENTIAL_RATE_LIMIT_MAX,
+      timeWindow: env.TURN_CREDENTIAL_RATE_LIMIT_WINDOW_MS,
+    },
+  },
+};
 
 export async function callRoutes(app: FastifyInstance) {
   app.post("/v1/calls", { preHandler: requireAuth }, async (request, reply) => {
@@ -29,13 +39,30 @@ export async function callRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get("/v1/calls/turn-credentials", { preHandler: requireAuth }, async (request, reply) => {
-    try {
-      return reply.send(await getTurnCredentials(request.auth!));
-    } catch (err) {
-      return sendError(reply, request, err);
-    }
-  });
+  app.get(
+    "/v1/calls/turn-credentials",
+    { preHandler: requireAuth, ...turnCredentialRateLimit },
+    async (request, reply) => {
+      try {
+        return reply.send(await getTurnCredentials(request.auth!));
+      } catch (err) {
+        return sendError(reply, request, err);
+      }
+    },
+  );
+
+  /** Alias matching calling credential contract (POST) — same auth + abuse controls. */
+  app.post(
+    "/v1/calls/turn-credentials",
+    { preHandler: requireAuth, ...turnCredentialRateLimit },
+    async (request, reply) => {
+      try {
+        return reply.send(await getTurnCredentials(request.auth!));
+      } catch (err) {
+        return sendError(reply, request, err);
+      }
+    },
+  );
 
   app.post("/v1/calls/:callId/offer", { preHandler: requireAuth }, async (request, reply) => {
     try {
