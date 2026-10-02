@@ -82,6 +82,13 @@ export class QuepiiClient {
     return this.request<UserPublic>("/v1/me");
   }
 
+  updateMe(input: { display_name?: string; username?: string }) {
+    return this.request<UserPublic>("/v1/me", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+
   listDevices() {
     return this.request<{ devices: DevicePublic[] }>("/v1/devices");
   }

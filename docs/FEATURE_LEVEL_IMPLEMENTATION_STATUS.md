@@ -396,7 +396,7 @@
 | 23 | Web outbox enqueue | IMPLEMENTED | offline-queue | NOT TESTED | — | NO | P1 |
 | 23 | Web outbox flush | IMPLEMENTED | online/visibility/startup/WS | PARTIALLY TESTED | — | NO | P0 |
 | 23 | Logout wipe | IMPLEMENTED | session.ts | NOT TESTED | — | NO | P1 |
-| 23 | Mobile offline | NOT IMPLEMENTED | ChatScreen stub | NOT TESTED | Queue | COND | P1 |
+| 23 | Mobile offline | IMPLEMENTED | outbox + NetInfo/AppState flush | PARTIALLY TESTED | Device E2E | NO | P1 |
 | 24 | Block/unblock | IMPLEMENTED | blocks module | TESTED | — | NO | P0 |
 | 24 | Report | IMPLEMENTED | reports module | TESTED | — | NO | P0 |
 | 24 | Enforcement matrix | IMPLEMENTED | messages/calls/presence | TESTED | — | NO | P0 |
@@ -521,7 +521,7 @@
 | 37 | Web calls | NOT IMPLEMENTED | signaling only | NOT TESTED | RTC UI | YES | P1 |
 | 37 | Web settings/devices/privacy | IMPLEMENTED | pages | NOT TESTED | — | NO | P2 |
 | 37 | Mobile auth | PARTIAL | auth.tsx | NOT TESTED | Parity | NO | P1 |
-| 37 | Mobile chat | NOT IMPLEMENTED | ChatScreen stub | NOT TESTED | Full UI | YES | P1 |
+| 37 | Mobile chat | IMPLEMENTED | `app/chat.tsx` Modules 50–52 | PARTIALLY TESTED | Device E2E | NO | P1 |
 | 37 | Offline UX | BROKEN | flush unwired | NOT TESTED | Wire | YES | P0 |
 | 37 | Errors/empty/loading | PARTIAL | some states | NOT TESTED | Matrix | NO | P2 |
 | 37 | Responsive web | PARTIAL | basic layouts | NOT TESTED | Audit | NO | P2 |
@@ -760,7 +760,7 @@ Offline enqueue → flushOutbox wiring → reconnect sync → multi-device relia
 ### Phase D — Feature completion
 13. FCM/APNs/WebPush  
 14. WebRTC client + prod TURN  
-15. Mobile chat/connect/offline  
+15. ~~Mobile chat/connect/offline~~ — Modules 48–52 (2026-10-02); device E2E remaining  
 16. Password reset; avatar; reactions UI; voice playback  
 
 ### Phase E — Hardening

@@ -1,13 +1,30 @@
-import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useState,
+  type ComponentType,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import { AppState, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { Stack } from "expo-router";
+import { Stack as ExpoStack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import * as Linking from "expo-linking";
+
+const Stack = ExpoStack as unknown as ComponentType<{
+  screenOptions?: Record<string, unknown>;
+  children?: ReactNode;
+}> & { Screen: ComponentType<{ options?: Record<string, unknown> }> };
 import {
   loadMobileLockConfig,
   saveMobileLockConfig,
   verifyMobileUnlockPin,
 } from "../lib/privacy-lock";
+import { parseSafeDeepLink } from "../lib/deep-links";
+import { onUnauthorized, setPendingInviteToken, getAccessToken } from "../src/lib/session";
+import { runOutboxFlush } from "../src/lib/outbox-controller";
+import { colors } from "../src/theme";
 
 class RootErrorBoundary extends Component<
   { children: ReactNode },
@@ -20,7 +37,7 @@ class RootErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Quepii root error", error, info.componentStack);
+    console.error("Quepii root error", error?.name, info.componentStack);
   }
 
   render() {
@@ -28,7 +45,7 @@ class RootErrorBoundary extends Component<
       return (
         <View style={styles.crash}>
           <Text style={styles.title}>Quepii could not start</Text>
-          <Text style={styles.sub}>{this.state.message}</Text>
+          <Text style={styles.sub}>Something went wrong. Restart the app and try again.</Text>
         </View>
       );
     }
@@ -36,10 +53,52 @@ class RootErrorBoundary extends Component<
   }
 }
 
+function DeepLinkAndSessionBridge() {
+  const router = useRouter();
+
+  useEffect(() => {
+    onUnauthorized(() => {
+      router.replace("/auth");
+    });
+  }, [router]);
+
+  useEffect(() => {
+    async function handleUrl(url: string | null) {
+      if (!url) return;
+      const parsed = parseSafeDeepLink(url);
+      if (!parsed.ok || parsed.kind !== "connect") return;
+      if (parsed.token) await setPendingInviteToken(parsed.token);
+      const authed = await getAccessToken();
+      if (!authed) {
+        router.replace("/auth");
+        return;
+      }
+      router.replace(
+        (parsed.token
+          ? `/connect?token=${encodeURIComponent(parsed.token)}`
+          : "/connect") as never,
+      );
+    }
+
+    void Linking.getInitialURL().then(handleUrl);
+    const sub = Linking.addEventListener("url", (e) => {
+      void handleUrl(e.url);
+    });
+    return () => sub.remove();
+  }, [router]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void runOutboxFlush();
+    });
+    return () => sub.remove();
+  }, []);
+
+  return null;
+}
+
 /**
- * Root layout with background privacy blur gate.
- * Android FLAG_SECURE / iOS snapshot protection require native modules in a later polish pass.
- * Biometrics must use LocalAuthentication / BiometricPrompt — not JS fakes.
+ * Root layout with background privacy blur gate + deep-link bridge.
  */
 export default function RootLayout() {
   const [locked, setLocked] = useState(false);
@@ -79,11 +138,12 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <RootErrorBoundary>
         <StatusBar style="light" />
+        <DeepLinkAndSessionBridge />
         <Stack
           screenOptions={{
-            headerStyle: { backgroundColor: "#0f1419" },
-            headerTintColor: "#f2efe8",
-            contentStyle: { backgroundColor: "#0f1419" },
+            headerStyle: { backgroundColor: colors.bg },
+            headerTintColor: colors.ink,
+            contentStyle: { backgroundColor: colors.bg },
           }}
         />
         <Modal visible={locked} animationType="fade" transparent>
@@ -99,8 +159,9 @@ export default function RootLayout() {
               onChangeText={setPin}
               placeholder="PIN"
               placeholderTextColor="#8a8680"
+              accessibilityLabel="Unlock PIN"
             />
-            <Pressable style={styles.btn} onPress={unlock}>
+            <Pressable style={styles.btn} onPress={unlock} accessibilityRole="button">
               <Text style={styles.btnText}>Unlock</Text>
             </Pressable>
             {error ? <Text style={styles.err}>{error}</Text> : null}
@@ -114,7 +175,7 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   crash: {
     flex: 1,
-    backgroundColor: "#0f1419",
+    backgroundColor: colors.bg,
     justifyContent: "center",
     padding: 24,
     gap: 12,
@@ -126,21 +187,21 @@ const styles = StyleSheet.create({
     padding: 24,
     gap: 12,
   },
-  title: { color: "#f2efe8", fontSize: 22, fontWeight: "700" },
-  sub: { color: "#a8a49c", marginBottom: 8 },
+  title: { color: colors.ink, fontSize: 22, fontWeight: "700" },
+  sub: { color: colors.muted, marginBottom: 8 },
   input: {
     borderWidth: 1,
     borderColor: "#2a313a",
     borderRadius: 10,
     padding: 12,
-    color: "#f2efe8",
+    color: colors.ink,
   },
   btn: {
-    backgroundColor: "#c45c26",
+    backgroundColor: colors.accent,
     borderRadius: 10,
     padding: 14,
     alignItems: "center",
   },
-  btnText: { color: "#fff", fontWeight: "700" },
-  err: { color: "#e35d6a" },
+  btnText: { color: colors.accentInk, fontWeight: "700" },
+  err: { color: colors.danger },
 });

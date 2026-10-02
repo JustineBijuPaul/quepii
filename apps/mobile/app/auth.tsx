@@ -1,181 +1,229 @@
 import { useState } from "react";
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Screen } from "../src/components/Screen";
 import { Stack, useRouter } from "expo-router";
+import { bareApi } from "../src/lib/api";
 import {
-  encodePublicKey,
-  generateIdentityKeyPair,
-  generateOneTimePreKeys,
-  generateSignedPreKey,
-} from "@quepii/crypto";
-import { QuepiiClient } from "@quepii/api-client";
-import * as SecureStore from "expo-secure-store";
-import { REFRESH_TOKEN_STORAGE_KEY } from "../src/lib/secure-storage";
+  bindDeviceId,
+  deviceDisplayName,
+  devicePlatform,
+  loadOrCreateDeviceKeys,
+  resetMessagingProtocol,
+} from "../src/lib/keystore";
+import {
+  getPendingInviteToken,
+  setProfileOnboardingDone,
+  setSession,
+} from "../src/lib/session";
+import { userFacingMessage } from "../src/lib/user-facing-error";
+import { AsyncStateBanner } from "../src/components/AsyncStateBanner";
+import { colors } from "../src/theme";
+import { hrefForBoot, resolveBootRoute } from "../src/lib/bootstrap";
 
-const API_URL = process.env.EXPO_PUBLIC_API_URL ?? "https://quepii.129.225.113.86.nip.io/api";
-
+/**
+ * Module 48 — Registration / login with durable device keys + secure tokens.
+ */
 export default function AuthScreen() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("register");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function onSubmit() {
-    setLoading(true);
+    if (loading) return;
     setError(null);
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail || !trimmedEmail.includes("@")) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    if (password.length < 12) {
+      setError("Password must be at least 12 characters.");
+      return;
+    }
+    if (mode === "register" && password !== confirm) {
+      setError("Passwords do not match.");
+      return;
+    }
+
+    setLoading(true);
     try {
-      const client = new QuepiiClient({ baseUrl: API_URL });
+      const client = bareApi();
       if (mode === "register") {
         await client.register({
-          email,
+          email: trimmedEmail,
           password,
-          display_name: displayName || undefined,
+          display_name: displayName.trim() || undefined,
         });
+        if (displayName.trim()) await setProfileOnboardingDone(true);
       }
-      const identity = generateIdentityKeyPair();
-      const signed = generateSignedPreKey(identity.privateKey, 1);
-      const otps = generateOneTimePreKeys(20, 1);
-      // INV-CRYPTO-001: private identity key stays on device (SecureStore), never uploaded.
-      await SecureStore.setItemAsync(
-        "quepii.identity.private",
-        encodePublicKey(identity.privateKey),
-      );
-      await SecureStore.setItemAsync(
-        "quepii.spk.private",
-        JSON.stringify({
-          keyId: signed.keyId,
-          privateKey: encodePublicKey(signed.privateKey),
-        }),
-      );
-      await SecureStore.setItemAsync(
-        "quepii.otp.private",
-        JSON.stringify(
-          otps.map((o) => ({
-            keyId: o.keyId,
-            privateKey: encodePublicKey(o.privateKey),
-          })),
-        ),
-      );
+
+      // Reuse device keys on login — never regenerate identity on every submit.
+      const keys = await loadOrCreateDeviceKeys();
+      await resetMessagingProtocol();
       const result = await client.login({
-        email,
+        email: trimmedEmail,
         password,
         device: {
-          platform: "android",
-          device_name: "Quepii Android",
-          identity_key: {
-            algorithm: identity.algorithm,
-            public_key: encodePublicKey(identity.publicKey),
-          },
-          signed_pre_key: {
-            key_id: signed.keyId,
-            public_key: encodePublicKey(signed.publicKey),
-            signature: encodePublicKey(signed.signature),
-          },
-          one_time_pre_keys: otps.map((o) => ({
-            key_id: o.keyId,
-            public_key: encodePublicKey(o.publicKey),
-          })),
+          platform: devicePlatform(),
+          device_name: deviceDisplayName(),
+          ...keys.publicDevicePayload,
         },
       });
-      await SecureStore.setItemAsync("quepii.device.id", result.device.id);
-      if (result.session.refresh_token) {
-        await SecureStore.setItemAsync(
-          REFRESH_TOKEN_STORAGE_KEY,
-          result.session.refresh_token,
-        );
+      await bindDeviceId(result.device.id);
+      await setSession(result.session.access_token, result.session.refresh_token);
+
+      const pending = await getPendingInviteToken();
+      if (pending) {
+        router.replace(`/connect?token=${encodeURIComponent(pending)}` as never);
+        return;
       }
-      await SecureStore.setItemAsync("quepii.session.access", result.session.access_token);
-      router.replace("/");
+      const boot = await resolveBootRoute();
+      if (boot.phase === "AUTHENTICATED") {
+        router.replace(hrefForBoot(boot.route) as never);
+      } else {
+        router.replace("/connect");
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed");
+      setError(userFacingMessage(err, "Authentication failed. Check your details and try again."));
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <Screen style={styles.safe}>
       <Stack.Screen options={{ title: mode === "register" ? "Create account" : "Sign in" }} />
-      <View style={styles.form}>
-        {mode === "register" ? (
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+          <Text style={styles.brand}>Quepii</Text>
+          <Text style={styles.lead}>
+            {mode === "register"
+              ? "Create your private space for two."
+              : "Welcome back. Your keys stay on this device."}
+          </Text>
+          {mode === "register" ? (
+            <TextInput
+              style={styles.input}
+              placeholder="Display name"
+              placeholderTextColor={colors.muted}
+              value={displayName}
+              onChangeText={setDisplayName}
+              accessibilityLabel="Display name"
+              autoComplete="name"
+            />
+          ) : null}
           <TextInput
             style={styles.input}
-            placeholder="Display name"
-            placeholderTextColor="#6b7280"
-            value={displayName}
-            onChangeText={setDisplayName}
+            placeholder="Email"
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={email}
+            onChangeText={setEmail}
+            accessibilityLabel="Email"
+            autoComplete="email"
           />
-        ) : null}
-        <TextInput
-          style={styles.input}
-          placeholder="Email"
-          placeholderTextColor="#6b7280"
-          autoCapitalize="none"
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail}
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Password (12+ characters)"
-          placeholderTextColor="#6b7280"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Pressable style={styles.cta} onPress={onSubmit} disabled={loading}>
-          {loading ? (
-            <ActivityIndicator color="#06140d" />
-          ) : (
-            <Text style={styles.ctaText}>
-              {mode === "register" ? "Create account" : "Sign in"}
+          <TextInput
+            style={styles.input}
+            placeholder="Password (12+ characters)"
+            placeholderTextColor={colors.muted}
+            secureTextEntry
+            value={password}
+            onChangeText={setPassword}
+            accessibilityLabel="Password"
+            autoComplete={mode === "register" ? "password-new" : "password"}
+          />
+          {mode === "register" ? (
+            <TextInput
+              style={styles.input}
+              placeholder="Confirm password"
+              placeholderTextColor={colors.muted}
+              secureTextEntry
+              value={confirm}
+              onChangeText={setConfirm}
+              accessibilityLabel="Confirm password"
+            />
+          ) : null}
+          {error ? (
+            <AsyncStateBanner state="failed" title="Couldn't continue" description={error} />
+          ) : null}
+          <Pressable
+            style={[styles.cta, loading && styles.ctaDisabled]}
+            onPress={onSubmit}
+            disabled={loading}
+            accessibilityRole="button"
+            accessibilityState={{ busy: loading, disabled: loading }}
+          >
+            {loading ? (
+              <ActivityIndicator color={colors.accentInk} />
+            ) : (
+              <Text style={styles.ctaText}>
+                {mode === "register" ? "Create account" : "Sign in"}
+              </Text>
+            )}
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              setMode(mode === "register" ? "login" : "register");
+              setError(null);
+            }}
+            accessibilityRole="button"
+          >
+            <Text style={styles.switch}>
+              {mode === "register"
+                ? "Already have an account? Sign in"
+                : "Need an account? Register"}
             </Text>
-          )}
-        </Pressable>
-        <Pressable onPress={() => setMode(mode === "register" ? "login" : "register")}>
-          <Text style={styles.switch}>
-            {mode === "register"
-              ? "Already have an account? Sign in"
-              : "Need an account? Register"}
-          </Text>
-        </Pressable>
-      </View>
-    </SafeAreaView>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#0f1419" },
+  safe: { flex: 1, backgroundColor: colors.bg },
   form: { padding: 24, gap: 12 },
+  brand: { color: colors.ink, fontSize: 32, fontWeight: "700", marginBottom: 4 },
+  lead: { color: colors.muted, marginBottom: 8, lineHeight: 22 },
   input: {
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
-    backgroundColor: "rgba(255,255,255,0.04)",
-    color: "#f2efe8",
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    color: colors.ink,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 14,
     fontSize: 16,
   },
   cta: {
-    backgroundColor: "#3ecf8e",
+    backgroundColor: colors.accent,
     borderRadius: 999,
     paddingVertical: 14,
     alignItems: "center",
     marginTop: 8,
+    minHeight: 48,
+    justifyContent: "center",
   },
-  ctaText: { color: "#06140d", fontWeight: "700", fontSize: 16 },
-  switch: { color: "#a8b0b8", textAlign: "center", marginTop: 8 },
-  error: { color: "#e85d5d" },
+  ctaDisabled: { opacity: 0.7 },
+  ctaText: { color: colors.accentInk, fontWeight: "700", fontSize: 16 },
+  switch: { color: colors.muted, textAlign: "center", marginTop: 8 },
 });

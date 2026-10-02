@@ -84,6 +84,24 @@ export async function clearOutboxMobile(testMode = false): Promise<void> {
   await store.deleteItem(OUTBOX_KEY);
 }
 
+export async function requeueFailed(
+  id: string,
+  testMode = false,
+): Promise<MobileQueuedEnvelope | null> {
+  const all = await loadAll(testMode);
+  const existing = all.find((r) => r.id === id);
+  if (!existing || existing.status !== "FAILED") return existing ?? null;
+  const next: MobileQueuedEnvelope = {
+    ...existing,
+    status: "QUEUED",
+    next_retry_at: null,
+    last_error_code: null,
+    updated_at: new Date().toISOString(),
+  };
+  await saveAll(all.map((r) => (r.id === id ? next : r)), testMode);
+  return next;
+}
+
 export async function flushOutboxMobile(
   send: (env: MobileQueuedEnvelope) => Promise<void>,
   testMode = false,

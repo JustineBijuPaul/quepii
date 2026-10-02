@@ -324,6 +324,18 @@ quepii/
 
 Full report: `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`.
 
+## Modules 48–52 — Mobile product journeys (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 48 | Mobile auth / onboarding | IMPLEMENTED | boot gate + SecureStore session |
+| 49 | Mobile couple connection | IMPLEMENTED | invite/QR/deep link |
+| 50 | Mobile chat | IMPLEMENTED | E2EE + outbox + WS sync |
+| 51 | Mobile media | IMPLEMENTED | encrypt-before-upload |
+| 52 | Mobile voice notes | IMPLEMENTED | expo-av + media pipeline |
+
+Full report: `docs/MODULES_48_52_IMPLEMENTATION_REPORT.md`.
+
 ## Modules 11–15 status matrix
 
 | Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |

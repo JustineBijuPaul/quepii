@@ -1,0 +1,100 @@
+/**
+ * Module 45/50 — Conversation sync for mobile.
+ */
+
+import { api } from "./api";
+import { decodeBytes, getMessagingProtocol } from "./keystore";
+import {
+  loadSyncCursor,
+  mergeDelivery,
+  saveSyncCursor,
+  upsertByMessageId,
+  type UiDelivery,
+} from "./sync-state";
+
+export type SyncedChatMessage = {
+  message_id: string;
+  ciphertext: string;
+  protocol_header?: string;
+  sender_device_id?: string;
+  created_at: string;
+  plaintext?: string;
+  decrypt_error?: string;
+  delivery?: UiDelivery;
+  message_type?: string;
+};
+
+async function decryptRow(m: {
+  message_id: string;
+  ciphertext: string;
+  protocol_header?: string;
+  sender_device_id?: string;
+  created_at: string;
+  message_type?: string;
+}): Promise<SyncedChatMessage> {
+  const row: SyncedChatMessage = {
+    message_id: m.message_id,
+    ciphertext: m.ciphertext,
+    protocol_header: m.protocol_header,
+    sender_device_id: m.sender_device_id,
+    created_at: m.created_at,
+    delivery: "delivered",
+    message_type: m.message_type,
+  };
+  if (m.protocol_header && m.sender_device_id) {
+    try {
+      const protocol = await getMessagingProtocol();
+      const plain = await protocol.decrypt(
+        m.sender_device_id,
+        decodeBytes(m.ciphertext),
+        decodeBytes(m.protocol_header),
+      );
+      row.plaintext = new TextDecoder().decode(plain);
+    } catch {
+      row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
+    }
+  }
+  return row;
+}
+
+export async function syncLatestMessages(
+  conversationId: string,
+  existing: SyncedChatMessage[] = [],
+): Promise<{ messages: SyncedChatMessage[]; olderCursor: string | null }> {
+  const sync = await api.syncMessages(conversationId);
+  const decrypted: SyncedChatMessage[] = [];
+  for (const m of sync.messages ?? []) {
+    decrypted.push(await decryptRow(m as SyncedChatMessage));
+  }
+  const merged = upsertByMessageId(existing, decrypted).map((row) => {
+    const prev = existing.find((e) => e.message_id === row.message_id);
+    if (!prev) return row;
+    return {
+      ...prev,
+      ...row,
+      plaintext: row.plaintext ?? prev.plaintext,
+      delivery: mergeDelivery(prev.delivery, row.delivery ?? "delivered"),
+    };
+  });
+  if (sync.next_cursor) await saveSyncCursor(conversationId, sync.next_cursor);
+  return { messages: merged, olderCursor: sync.next_cursor };
+}
+
+export async function syncOlderMessages(
+  conversationId: string,
+  existing: SyncedChatMessage[],
+): Promise<{ messages: SyncedChatMessage[]; exhausted: boolean }> {
+  const cursor = await loadSyncCursor(conversationId);
+  if (!cursor) return { messages: existing, exhausted: true };
+  const sync = await api.syncMessages(conversationId, cursor);
+  const decrypted: SyncedChatMessage[] = [];
+  for (const m of sync.messages ?? []) {
+    decrypted.push(await decryptRow(m as SyncedChatMessage));
+  }
+  const merged = upsertByMessageId(existing, decrypted);
+  if (sync.next_cursor) await saveSyncCursor(conversationId, sync.next_cursor);
+  return {
+    messages: merged,
+    exhausted: !sync.next_cursor || (sync.messages?.length ?? 0) === 0,
+  };
+}
