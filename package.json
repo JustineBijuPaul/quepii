@@ -31,6 +31,8 @@
     "test:e2e": "pnpm --filter @quepii/api test:e2e",
     "test:contract": "pnpm --filter @quepii/api test:contract",
     "a11y:selftest": "node scripts/a11y/web-a11y-selftest.mjs",
+    "acceptance:web": "node scripts/acceptance/web-production-acceptance.mjs",
+    "test:regression": "pnpm --filter @quepii/api test:regression",
     "backup:pg": "bash scripts/backup/pg-backup.sh",
     "backup:restore-verify": "bash scripts/backup/pg-restore-verify.sh",
     "secrets:inventory": "bash scripts/secrets/inventory.sh",

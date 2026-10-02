@@ -20,4 +20,4 @@ Push providers are outside the E2EE trust boundary. Payloads never include messa
 
 ## Tokens
 
-Bound to authenticated `device_id`. Revoked on logout/device revoke/explicit DELETE. Outbox stores token fingerprint (SHA-256 prefix), not raw token.
+Bound to authenticated `device_id`. Revoked on logout/device revoke/explicit DELETE. Outbox stores `token_id` + token fingerprint (SHA-256 prefix), **not** the raw provider token. The worker resolves the token from Postgres at delivery time.

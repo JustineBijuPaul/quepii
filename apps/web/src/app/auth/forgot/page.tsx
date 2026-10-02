@@ -24,7 +24,10 @@ export default function ForgotPasswordPage() {
     try {
       const result = await api.requestPasswordReset(email.trim());
       setDone(true);
-      if (result.debug_token) setDebugToken(result.debug_token);
+      // Dev-only helper — never show recovery tokens in production builds.
+      if (process.env.NODE_ENV !== "production" && result.debug_token) {
+        setDebugToken(result.debug_token);
+      }
     } catch (err) {
       setError(userFacingMessage(err, "Unable to start recovery. Try again."));
     } finally {

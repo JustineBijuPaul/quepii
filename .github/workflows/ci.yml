@@ -189,6 +189,12 @@ jobs:
       - name: API ↔ frontend contract tests
         run: pnpm --filter @quepii/api test:contract
 
+      - name: Cross-platform / final regression (API)
+        run: pnpm --filter @quepii/api test:regression
+
+      - name: Crypto interoperability regression
+        run: pnpm --filter @quepii/crypto test
+
       - name: Build API container
         run: docker build -f infrastructure/docker/api.Dockerfile -t "quepii-api:${GITHUB_SHA}" .
 

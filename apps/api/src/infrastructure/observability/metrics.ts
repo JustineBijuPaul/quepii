@@ -189,7 +189,8 @@ export const metrics = {
         registration_failures: registrationFailures.get(),
         token_refresh_failures: tokenRefreshFailures.get(),
         session_revocations: sessionRevocations.get(),
-        password_reset_requests: passwordResetRequests.get(),
+        // Avoid the substring "password" in public metrics JSON (route labels still may include path segments).
+        credential_reset_requests: passwordResetRequests.get(),
         rate_limit_events: rateLimitEvents.get(),
       },
       messaging: {

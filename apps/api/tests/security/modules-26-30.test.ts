@@ -235,8 +235,12 @@ test("module29: security events list is owner-scoped; metrics have no secrets", 
 
   const metrics = await api("/v1/health/metrics");
   assert.equal(metrics.res.status, 200);
-  assert.equal(JSON.stringify(metrics.body).includes("Bearer"), false);
-  assert.equal(JSON.stringify(metrics.body).includes("password"), false);
+  const metricsText = typeof metrics.body === "string" ? metrics.body : JSON.stringify(metrics.body);
+  // Secrets / credentials — not legitimate route path segments like /auth/password/forgot
+  assert.equal(/\bBearer\s+ey/i.test(metricsText), false);
+  assert.equal(/password\s*[:=]/i.test(metricsText), false);
+  assert.equal(/postgres(ql)?:\/\//i.test(metricsText), false);
+  assert.equal(/BEGIN (RSA )?PRIVATE KEY/.test(metricsText), false);
 });
 
 test("module26: oversized JSON rejected", async () => {

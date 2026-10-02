@@ -149,14 +149,14 @@ export async function notifyUserDevices(
             : "New message",
     };
 
-    // Worker adapters deliver via provider; token stays in private Redis (never logged).
+    // Worker resolves the provider token from Postgres by token_id.
+    // Never put raw push tokens (or message plaintext) into Redis outbox.
     const fingerprint = createHash("sha256").update(String(row.token)).digest("hex").slice(0, 12);
     await redis.lpush(
       "push:outbox",
       JSON.stringify({
         at: new Date().toISOString(),
         provider: row.provider,
-        token: row.token,
         token_id: row.id,
         device_id: row.device_id,
         token_fp: fingerprint,

@@ -133,7 +133,9 @@ async function processPushOutbox() {
           event_id?: string;
         };
       };
-      if (isUnsafePushOutboxPayload(item)) {
+      // Scan payload fields only — never require raw tokens in Redis.
+      const payloadScan = JSON.stringify(parsed.payload ?? {});
+      if (isUnsafePushOutboxPayload(payloadScan) || isUnsafePushOutboxPayload(item)) {
         log("push_outbox_rejected", { reason: "sentinel_detected", token_fp: parsed.token_fp });
         await redis.lpush(
           "push:deadletter",
@@ -142,10 +144,29 @@ async function processPushOutbox() {
         continue;
       }
 
+      let deliveryToken = parsed.token ?? "";
+      if (!deliveryToken && parsed.token_id) {
+        const tok = await pool.query(
+          `SELECT token FROM device_push_tokens
+           WHERE id = $1 AND revoked_at IS NULL`,
+          [parsed.token_id],
+        );
+        deliveryToken = (tok.rows[0]?.token as string | undefined) ?? "";
+      }
+      if (!deliveryToken) {
+        failed += 1;
+        log("push_delivery_failed", {
+          reason: "missing_token",
+          permanent: true,
+          token_fp: parsed.token_fp,
+        });
+        continue;
+      }
+
       const attempts = (parsed.attempts ?? 0) + 1;
       const result = await deliverPush({
         provider: parsed.provider ?? "fcm",
-        token: parsed.token ?? "",
+        token: deliveryToken,
         token_fp: parsed.token_fp,
         payload: parsed.payload ?? {},
         attempts,

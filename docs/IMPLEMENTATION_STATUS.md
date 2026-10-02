@@ -1,8 +1,10 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-02  
-**Scope focus:** Modules 01–87 (Foundation → Monitoring/CI/E2E/Load)  
-**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md` + module reports through `docs/MODULES_83_87_IMPLEMENTATION_REPORT.md`
+**Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
+**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
+
+> Full 01–100 status matrix (IMPLEMENTED / PARTIAL / BLOCKED / NOT VERIFIED): **`docs/FINAL_AUDIT_REPORT.md` §2**.
 
 ## Current architecture
 
@@ -559,17 +561,41 @@ See `docs/MODULES_88_92_IMPLEMENTATION_REPORT.md`.
 
 See `docs/MODULES_93_97_IMPLEMENTATION_REPORT.md`.
 
+## Modules 98–100 (Web Acceptance / Cross-Platform Regression / Final Audit)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 98 | Web production acceptance | PARTIAL | `MODULE_98_*`; `acceptance:web` | build+29 unit | Browsers/deploy HTTPS |
+| 99 | Cross-platform regression | PARTIAL | matrices + crypto interop + CI | security 71/71; crypto 14/14 | Device farms |
+| 100 | Final production audit | IMPLEMENTED | FINAL_* + readiness | evidence index | OCI/prod proofs |
+
+See `docs/MODULE_98_WEB_PRODUCTION_ACCEPTANCE.md`, `docs/MODULE_99_CROSS_PLATFORM_REGRESSION_SUITE.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`.
+
+### Test evidence (Modules 98–100 gate)
+
+```text
+pnpm --filter @quepii/api test:security     →  71/71 pass
+pnpm --filter @quepii/api test:e2e          →  9/9 pass
+pnpm --filter @quepii/api test:contract     →  6/6 pass
+pnpm --filter @quepii/api test:regression   →  2/2 pass
+pnpm --filter @quepii/crypto test           →  14/14 pass
+pnpm --filter @quepii/web test              →  29/29 pass
+pnpm --filter @quepii/web build             →  PASS
+pnpm acceptance:web                         →  PASS_WITH_NOT_VERIFIED
+pnpm a11y:selftest                          →  A11Y_SELFTEST_OK
+```
+
 ## Later / blocked
 
 | Feature | Status |
 |---------|--------|
 | libsignal full Double Ratchet | BLOCKED on Gate 1 |
-| Production FCM/APNs/Web Push adapters | Interface via Redis outbox |
+| Production FCM/APNs/Web Push adapters | Outbox privacy fixed; live delivery NOT VERIFIED |
 | Native FLAG_SECURE / CallKit / LocalAuthentication | Documented follow-up |
 | HttpOnly cookie session migration | Documented follow-up |
 | Certificate pinning with rotation | Deferred (ops) |
-| Admin WebAuthn / TOTP MFA | IMPLEMENT (flag present, enforcement incomplete) |
-| OCI Terraform / live NSG evidence | BLOCKED / NOT VERIFIED |
+| Admin WebAuthn / TOTP MFA | PARTIAL (flag present, enforcement incomplete) |
+| OCI Terraform live apply / NSG evidence | PARTIAL code / NOT VERIFIED live |
 | Live production alerting / branch protection | NOT VERIFIED |
 
 ## Open decisions
@@ -608,6 +634,11 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/MODULE_46_LOCAL_STORAGE_SECURITY.md`
 - `docs/MODULE_47_FAILURE_STATE_UX.md`
 - `docs/FINAL_AUDIT_REPORT.md`
+- `docs/FINAL_FINDINGS_REGISTER.md`
+- `docs/FINAL_EVIDENCE_INDEX.md`
+- `docs/MODULE_98_WEB_PRODUCTION_ACCEPTANCE.md`
+- `docs/MODULE_99_CROSS_PLATFORM_REGRESSION_SUITE.md`
+- `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`
 - `docs/PRODUCTION_ENV_INVENTORY.md`
 - `docs/INCIDENT_RESPONSE_RUNBOOK.md`
 - `docs/RELEASE_GO_LIVE_CHECKLIST.md`
