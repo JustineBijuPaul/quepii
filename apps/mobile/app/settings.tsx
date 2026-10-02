@@ -148,6 +148,11 @@ export default function SettingsScreen() {
   }
 
   async function logout() {
+    try {
+      await api.logout();
+    } catch {
+      /* still wipe local state */
+    }
     await clearLocalClientState();
     router.replace("/auth");
   }
@@ -233,6 +238,17 @@ export default function SettingsScreen() {
             </Pressable>
           ))}
         </View>
+
+        <Text style={styles.section}>Devices</Text>
+        <Pressable
+          style={styles.cta}
+          onPress={() => router.push("/devices")}
+          accessibilityRole="button"
+          accessibilityLabel="Manage signed-in devices"
+        >
+          <Text style={styles.ctaText}>Manage devices</Text>
+        </Pressable>
+        <Text style={styles.hint}>See which devices are signed in and revoke access remotely.</Text>
 
         <Pressable style={[styles.cta, { marginTop: 28 }]} onPress={() => router.push("/chat")}>
           <Text style={styles.ctaText}>Back to chat</Text>

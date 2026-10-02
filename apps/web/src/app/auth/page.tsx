@@ -1,12 +1,25 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrandMark, Button, Panel, TextField } from "@quepii/ui";
 import { ApkDownloadCard } from "@/components/ApkDownloadCard";
 import { api } from "@/lib/api";
+import {
+  rememberPendingInvite,
+  safePostAuthPath,
+  setAuthState,
+  takePendingInvite,
+} from "@/lib/auth-state";
+import { bootstrapWebSession, captureInviteFromLocation } from "@/lib/bootstrap";
 import { bindDeviceId, loadOrCreateDeviceKeys } from "@/lib/keystore";
 import { setSession } from "@/lib/session";
+import { userFacingMessage } from "@/lib/user-facing-error";
+
+function queryParam(name: string): string | null {
+  if (typeof window === "undefined") return null;
+  return new URLSearchParams(window.location.search).get(name);
+}
 
 export default function AuthPage() {
   const router = useRouter();
@@ -16,16 +29,32 @@ export default function AuthPage() {
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [booting, setBooting] = useState(true);
+
+  useEffect(() => {
+    captureInviteFromLocation();
+    const next = queryParam("next");
+    const token = queryParam("token");
+    if (token) rememberPendingInvite(token);
+    void bootstrapWebSession(next).then((boot) => {
+      if (boot.authenticated) {
+        router.replace(boot.route);
+        return;
+      }
+      setBooting(false);
+    });
+  }, [router]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
+    setAuthState("AUTHENTICATING");
     try {
       if (mode === "register") {
         await api.register({ email, password, display_name: displayName || undefined });
       }
-      // Private keys stay in IndexedDB — only public material is uploaded.
       const keys = await loadOrCreateDeviceKeys();
       const result = await api.login({
         email,
@@ -38,12 +67,29 @@ export default function AuthPage() {
       });
       await bindDeviceId(result.device.id);
       setSession(result.session.access_token, result.session.refresh_token);
-      router.push("/connect");
+      setAuthState("AUTHENTICATED");
+
+      const pending = takePendingInvite();
+      const next = queryParam("next");
+      if (pending) {
+        router.replace(`/connect?token=${encodeURIComponent(pending)}`);
+      } else {
+        router.replace(safePostAuthPath(next));
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Authentication failed");
+      setAuthState("ERROR");
+      setError(userFacingMessage(err, "Authentication failed"));
     } finally {
       setLoading(false);
     }
+  }
+
+  if (booting) {
+    return (
+      <main style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        <p style={{ color: "var(--qp-ink-muted)" }}>Restoring session…</p>
+      </main>
+    );
   }
 
   return (

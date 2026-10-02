@@ -2,6 +2,7 @@ import { QuepiiClient } from "@quepii/api-client";
 import { API_URL } from "./config";
 import {
   clearAuthTokens,
+  clearLocalClientState,
   getAccessToken,
   getRefreshToken,
   notifyUnauthorized,
@@ -20,9 +21,13 @@ async function tryRefresh(): Promise<boolean> {
       const tokens = await bare.refresh(refresh);
       await setSession(tokens.access_token, tokens.refresh_token ?? refresh);
       return true;
-    } catch {
+    } catch (err) {
+      const code = (err as { code?: string; body?: { error?: { code?: string } } })?.code
+        ?? (err as { body?: { error?: { code?: string } } })?.body?.error?.code;
       await clearAuthTokens();
-      notifyUnauthorized();
+      if (code === "DEVICE_REVOKED" || code === "SESSION_REVOKED") {
+        await clearLocalClientState().catch(() => undefined);
+      }
       return false;
     } finally {
       refreshing = null;
@@ -34,10 +39,11 @@ async function tryRefresh(): Promise<boolean> {
 export const api = new QuepiiClient({
   baseUrl: API_URL,
   getAccessToken: () => getAccessToken(),
+  refreshAccessToken: () => tryRefresh(),
   onUnauthorized: () => {
     void (async () => {
-      const ok = await tryRefresh();
-      if (!ok) notifyUnauthorized();
+      await clearLocalClientState().catch(() => undefined);
+      notifyUnauthorized();
     })();
   },
 });

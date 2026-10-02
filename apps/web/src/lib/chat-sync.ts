@@ -21,6 +21,7 @@ export type SyncedChatMessage = {
   ciphertext: string;
   protocol_header?: string;
   sender_device_id?: string;
+  message_type?: string;
   created_at: string;
   plaintext?: string;
   decrypt_error?: string;
@@ -33,6 +34,7 @@ async function decryptRow(
     ciphertext: string;
     protocol_header?: string;
     sender_device_id?: string;
+    message_type?: string;
     created_at: string;
   },
 ): Promise<SyncedChatMessage> {
@@ -41,6 +43,7 @@ async function decryptRow(
     ciphertext: m.ciphertext,
     protocol_header: m.protocol_header,
     sender_device_id: m.sender_device_id,
+    message_type: m.message_type,
     created_at: m.created_at,
     delivery: "delivered",
   };
@@ -53,6 +56,8 @@ async function decryptRow(
         decodeBytes(m.protocol_header),
       );
       row.plaintext = new TextDecoder().decode(plain);
+      // Module 62 — ack delivery after successful local decrypt (no plaintext sent).
+      void api.ackMessage(m.message_id, "delivered").catch(() => undefined);
     } catch {
       row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
     }

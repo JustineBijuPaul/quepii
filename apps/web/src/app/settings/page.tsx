@@ -214,6 +214,11 @@ export default function SettingsPage() {
           <Button
             variant="danger"
             onClick={async () => {
+              try {
+                await api.logout();
+              } catch {
+                /* still wipe local */
+              }
               await clearLocalClientState();
               router.push("/auth");
             }}

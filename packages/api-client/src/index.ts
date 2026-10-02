@@ -3,7 +3,13 @@ import type { ConnectionPublic, DevicePublic, MessageEnvelope, SessionTokens, Us
 export interface QuepiiClientOptions {
   baseUrl: string;
   getAccessToken?: () => string | null | Promise<string | null>;
-  onUnauthorized?: () => void;
+  /** Called when auth is unrecoverable (401 after refresh fail, or DEVICE/SESSION_REVOKED). */
+  onUnauthorized?: () => void | Promise<void>;
+  /**
+   * Single-flight refresh. Return true if a new access token is available so the
+   * failed request can be retried once. Do not call onUnauthorized from here.
+   */
+  refreshAccessToken?: () => Promise<boolean>;
 }
 
 export interface PartnerDevicePublic {
@@ -38,7 +44,7 @@ async function parseJson(res: Response) {
 export class QuepiiClient {
   constructor(private readonly options: QuepiiClientOptions) {}
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
     const token = this.options.getAccessToken
       ? await this.options.getAccessToken()
       : null;
@@ -46,12 +52,27 @@ export class QuepiiClient {
     headers.set("Content-Type", "application/json");
     if (token) headers.set("Authorization", `Bearer ${token}`);
     const res = await fetch(`${this.options.baseUrl}${path}`, { ...init, headers });
-    if (res.status === 401) this.options.onUnauthorized?.();
     const body = await parseJson(res);
+
+    if (res.status === 401 && !retried && this.options.refreshAccessToken) {
+      const refreshed = await this.options.refreshAccessToken();
+      if (refreshed) return this.request<T>(path, init, true);
+    }
+
+    const errCode = body?.error?.code as string | undefined;
+    if (
+      res.status === 401 ||
+      errCode === "DEVICE_REVOKED" ||
+      errCode === "SESSION_REVOKED"
+    ) {
+      await this.options.onUnauthorized?.();
+    }
+
     if (!res.ok) {
       throw Object.assign(new Error(body?.error?.message ?? res.statusText), {
         status: res.status,
         body,
+        code: errCode,
       });
     }
     return body as T;
@@ -75,6 +96,20 @@ export class QuepiiClient {
     return this.request<SessionTokens>("/v1/auth/refresh", {
       method: "POST",
       body: JSON.stringify({ refresh_token }),
+    });
+  }
+
+  logout() {
+    return this.request<{ ok: boolean }>("/v1/auth/logout", {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
+  logoutAll() {
+    return this.request<{ ok: boolean }>("/v1/auth/logout-all", {
+      method: "POST",
+      body: "{}",
     });
   }
 
@@ -119,8 +154,22 @@ export class QuepiiClient {
     );
   }
 
+  cancelInvite() {
+    return this.request<{ cancelled: boolean }>("/v1/connection/invite/cancel", {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
   redeemInvite(token: string) {
     return this.request<ConnectionPublic>("/v1/connection/redeem", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  acceptInvite(token: string) {
+    return this.request<ConnectionPublic>("/v1/connection/accept", {
       method: "POST",
       body: JSON.stringify({ token }),
     });

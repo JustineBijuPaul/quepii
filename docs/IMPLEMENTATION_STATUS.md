@@ -352,6 +352,18 @@ Full report: `docs/MODULES_48_52_IMPLEMENTATION_REPORT.md`.
 
 Full report: `docs/MODULES_53_57_IMPLEMENTATION_REPORT.md`.
 
+## Modules 58–62 — Devices / mobile harden / web auth / connect / chat (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 58 | Mobile device management | PARTIAL | `app/devices.tsx` + revoke; E2E open |
+| 59 | Mobile security hardening | PARTIAL | storage inventory; pinning deferred |
+| 60 | Web auth & session | PARTIAL | refresh single-flight + auth-state |
+| 61 | Web couple connection | PARTIAL | cancel/disconnect/`/connect/[token]` |
+| 62 | Web chat completion | PARTIAL | reactions + delivery ack |
+
+Full report: `docs/MODULES_58_62_IMPLEMENTATION_REPORT.md`.
+
 ## Modules 11–15 status matrix
 
 | Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |

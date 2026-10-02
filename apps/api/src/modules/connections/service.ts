@@ -48,6 +48,20 @@ export async function getActiveConnection(userId: string) {
   };
 }
 
+/** Revoke all active invites for the creator (explicit cancel). */
+export async function cancelActiveInvitations(userId: string) {
+  const result = await pool.query(
+    `UPDATE connection_invitations SET status = 'revoked'
+     WHERE creator_user_id = $1 AND status = 'active'
+     RETURNING id`,
+    [userId],
+  );
+  await recordSecurityEvent(userId, null, "connection.invite_cancelled", {
+    count: result.rowCount ?? 0,
+  });
+  return { cancelled: true, count: result.rowCount ?? 0 };
+}
+
 export async function createInvitation(userId: string) {
   const user = await pool.query(
     `SELECT active_connection_id FROM users WHERE id = $1 AND status = 'active'`,

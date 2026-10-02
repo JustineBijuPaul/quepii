@@ -50,6 +50,7 @@ async function decryptRow(m: {
         decodeBytes(m.protocol_header),
       );
       row.plaintext = new TextDecoder().decode(plain);
+      void api.ackMessage(m.message_id, "delivered").catch(() => undefined);
     } catch {
       row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
     }

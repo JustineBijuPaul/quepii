@@ -762,7 +762,8 @@ Offline enqueue → flushOutbox wiring → reconnect sync → multi-device relia
 14. WebRTC client + prod TURN  
 15. ~~Mobile chat/connect/offline~~ — Modules 48–52 (2026-10-02); device E2E remaining  
 15b. ~~Mobile stickers/snaps/push/lock/shield~~ — Modules 53–57 (2026-10-02); FCM/APNs + device E2E remaining  
-16. Password reset; avatar; web reactions UI; voice playback  
+15c. ~~Devices / web auth-connect-chat~~ — Modules 58–62 (2026-10-02); browser/device E2E + pinning remaining  
+16. Password reset; avatar; voice playback polish  
 
 ### Phase E — Hardening
 17. axe/Lighthouse CI; CSP nonces; SBOM/Trivy; ESLint; KEYS removal  

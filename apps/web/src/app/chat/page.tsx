@@ -21,6 +21,12 @@ import {
 } from "@/lib/chat-sync";
 import { messageSendCopy, userFacingMessage } from "@/lib/user-facing-error";
 import type { UiDelivery } from "@/lib/sync-state";
+import {
+  parseReactionPayload,
+  parseStickerKey,
+  reactionsForMessage,
+  REACTION_EMOJIS,
+} from "@/lib/reactions";
 
 /**
  * Chat encrypts locally before send and decrypts locally on receive.
@@ -50,6 +56,7 @@ export default function ChatPage() {
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
   const [syncing, setSyncing] = useState(false);
+  const [reactTarget, setReactTarget] = useState<string | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const messagesRef = useRef<SyncedChatMessage[]>([]);
@@ -419,6 +426,40 @@ export default function ChatPage() {
     }
   }
 
+  async function sendReaction(targetMessageId: string, reaction: string, action: "add" | "remove" = "add") {
+    setError(null);
+    try {
+      await sendEncryptedPayload(
+        JSON.stringify({
+          reaction,
+          target_message_id: targetMessageId,
+          action,
+        }),
+        "reaction",
+      );
+      setReactTarget(null);
+      setStatus(action === "add" ? "Reaction sent" : "Reaction removed");
+    } catch (err) {
+      setError(userFacingMessage(err, "Reaction failed"));
+    }
+  }
+
+  function displayBody(m: SyncedChatMessage): string | null {
+    if (!m.plaintext) return null;
+    if (m.message_type === "reaction" || parseReactionPayload(m.plaintext)) return null;
+    const sticker = parseStickerKey(m.plaintext);
+    if (sticker || m.message_type === "sticker") {
+      return sticker ? `Sticker: ${sticker}` : m.plaintext;
+    }
+    return m.plaintext;
+  }
+
+  const visibleMessages = messages.filter((m) => {
+    if (m.message_type === "reaction") return false;
+    if (m.plaintext && parseReactionPayload(m.plaintext)) return false;
+    return true;
+  });
+
   async function onPickFile(file: File | null, asSnap = false) {
     if (!file || !conversationId || !partnerDeviceId) return;
     setError(null);
@@ -542,54 +583,105 @@ export default function ChatPage() {
               gap: "0.5rem",
             }}
           >
-            {ready && messages.length === 0 ? (
+            {ready && visibleMessages.length === 0 ? (
               <AsyncStateView
                 state="empty"
                 title="No messages yet"
                 description="Say hello — messages are end-to-end encrypted."
               />
             ) : (
-              messages.map((m) => (
-                <article
-                  key={m.message_id}
-                  aria-label={`Message at ${m.created_at}`}
-                  style={{
-                    padding: "0.65rem 0.8rem",
-                    borderRadius: 12,
-                    background: "rgba(0,0,0,0.22)",
-                    fontSize: "0.85rem",
-                    wordBreak: "break-word",
-                  }}
-                >
-                  <div style={{ color: "var(--qp-ink-muted)", fontSize: "0.75rem" }}>
-                    <time dateTime={m.created_at}>{m.created_at}</time>
-                    {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
-                  </div>
-                  {m.plaintext ? (
-                    <SafeLinkCard text={m.plaintext} />
-                  ) : m.decrypt_error ? (
-                    <div style={{ color: "var(--qp-danger)" }} role="alert">
-                      Unable to decrypt securely
+              visibleMessages.map((m) => {
+                const body = displayBody(m);
+                const reacts = reactionsForMessage(messages, m.message_id);
+                return (
+                  <article
+                    key={m.message_id}
+                    aria-label={`Message at ${m.created_at}`}
+                    style={{
+                      padding: "0.65rem 0.8rem",
+                      borderRadius: 12,
+                      background: "rgba(0,0,0,0.22)",
+                      fontSize: "0.85rem",
+                      wordBreak: "break-word",
+                    }}
+                  >
+                    <div style={{ color: "var(--qp-ink-muted)", fontSize: "0.75rem" }}>
+                      <time dateTime={m.created_at}>{m.created_at}</time>
+                      {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
                     </div>
-                  ) : m.delivery === "queued" || m.delivery === "sending" || m.delivery === "retrying" ? (
-                    <div style={{ color: "var(--qp-ink-muted)" }}>Encrypted message queued…</div>
-                  ) : (
-                    <div style={{ color: "var(--qp-ink-muted)" }}>
-                      Encrypted message (ciphertext preview): {m.ciphertext.slice(0, 48)}…
+                    {body ? (
+                      <SafeLinkCard text={body} />
+                    ) : m.decrypt_error ? (
+                      <div style={{ color: "var(--qp-danger)" }} role="alert">
+                        Unable to decrypt securely
+                      </div>
+                    ) : m.delivery === "queued" ||
+                      m.delivery === "sending" ||
+                      m.delivery === "retrying" ? (
+                      <div style={{ color: "var(--qp-ink-muted)" }}>Encrypted message queued…</div>
+                    ) : (
+                      <div style={{ color: "var(--qp-ink-muted)" }}>Encrypted message</div>
+                    )}
+                    {reacts.size > 0 ? (
+                      <div style={{ marginTop: "0.35rem", display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                        {[...reacts.entries()].map(([emoji, count]) => (
+                          <span
+                            key={emoji}
+                            style={{
+                              background: "rgba(255,255,255,0.08)",
+                              borderRadius: 999,
+                              padding: "0.15rem 0.45rem",
+                              fontSize: "0.8rem",
+                            }}
+                          >
+                            {emoji}
+                            {count > 1 ? ` ${count}` : ""}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    <div style={{ marginTop: "0.35rem", display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => setReactTarget(reactTarget === m.message_id ? null : m.message_id)}
+                        aria-label="Add reaction"
+                      >
+                        React
+                      </Button>
+                      {m.delivery === "failed" ? (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => void retryFailed(m.message_id)}
+                          aria-label="Retry sending message"
+                        >
+                          Try again
+                        </Button>
+                      ) : null}
                     </div>
-                  )}
-                  {m.delivery === "failed" ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => void retryFailed(m.message_id)}
-                      aria-label="Retry sending message"
-                    >
-                      Try again
-                    </Button>
-                  ) : null}
-                </article>
-              ))
+                    {reactTarget === m.message_id ? (
+                      <div
+                        role="group"
+                        aria-label="Choose reaction"
+                        style={{ display: "flex", gap: "0.35rem", marginTop: "0.4rem", flexWrap: "wrap" }}
+                      >
+                        {REACTION_EMOJIS.map((emoji) => (
+                          <Button
+                            key={emoji}
+                            type="button"
+                            variant="ghost"
+                            onClick={() => void sendReaction(m.message_id, emoji, "add")}
+                            aria-label={`React with ${emoji}`}
+                          >
+                            {emoji}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </article>
+                );
+              })
             )}
           </div>
           {ready ? (

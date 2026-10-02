@@ -3,6 +3,7 @@ import { redeemInviteSchema } from "@quepii/validation";
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
 import {
+  cancelActiveInvitations,
   createInvitation,
   disconnectConnection,
   getActiveConnection,
@@ -33,6 +34,15 @@ export async function connectionRoutes(app: FastifyInstance) {
     try {
       const invite = await createInvitation(request.auth!.userId);
       return reply.status(201).send(invite);
+    } catch (err) {
+      return sendError(reply, request, err);
+    }
+  });
+
+  app.post("/v1/connection/invite/cancel", { preHandler: requireAuth }, async (request, reply) => {
+    try {
+      const result = await cancelActiveInvitations(request.auth!.userId);
+      return reply.send(result);
     } catch (err) {
       return sendError(reply, request, err);
     }
