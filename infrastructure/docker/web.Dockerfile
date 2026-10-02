@@ -21,6 +21,7 @@ RUN pnpm install --frozen-lockfile --ignore-scripts --filter @quepii/web...
 RUN pnpm --filter @quepii/types build \
  && pnpm --filter @quepii/crypto build \
  && pnpm --filter @quepii/shared build \
+ && pnpm --filter @quepii/tokens build \
  && pnpm --filter @quepii/ui build \
  && pnpm --filter @quepii/api-client build \
  && pnpm --filter @quepii/web build
