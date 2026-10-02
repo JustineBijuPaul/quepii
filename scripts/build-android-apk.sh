@@ -68,7 +68,9 @@ pkg["dependencies"]["@quepii/crypto"] = "file:./vendor/crypto"
 pkg["dependencies"]["@quepii/shared"] = "file:./vendor/shared"
 pkg["dependencies"]["@quepii/api-client"] = "file:./vendor/api-client"
 pkg["dependencies"]["@quepii/tokens"] = "file:./vendor/tokens"
-pkg["dependencies"]["query-string"] = "9.1.1"
+# Must stay on 7.x (CJS). 8+/9 are ESM-only; Metro/Hermes then make
+# queryString.stringify undefined → expo-router white-screen crash.
+pkg["dependencies"]["query-string"] = "7.1.3"
 pkg["dependencies"]["react-native-web"] = "0.19.13"
 # Pin Expo modules to SDK 52-compatible versions (npm ^ ranges can float past AGP plugin).
 pkg["dependencies"]["expo-av"] = "15.0.2"

@@ -3,7 +3,6 @@ import {
   Component,
   useEffect,
   useState,
-  type ComponentType,
   type ErrorInfo,
   type ReactNode,
 } from "react";
@@ -16,7 +15,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Stack as ExpoStack, useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as Linking from "expo-linking";
@@ -45,11 +44,6 @@ import {
   routeForNotificationData,
 } from "../src/lib/notifications";
 import { colors } from "../src/theme";
-
-const Stack = ExpoStack as unknown as ComponentType<{
-  screenOptions?: Record<string, unknown>;
-  children?: ReactNode;
-}> & { Screen: ComponentType<{ options?: Record<string, unknown> }> };
 
 class RootErrorBoundary extends Component<
   { children: ReactNode },

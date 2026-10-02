@@ -151,10 +151,13 @@ export async function persistLockSettings(partial: {
 /** Android FLAG_SECURE / iOS screen capture prevention for sensitive screens. */
 export async function setScreenshotProtection(enabled: boolean): Promise<void> {
   try {
+    // Dynamic import keeps the native module from loading until needed.
+    // On some OEM builds, ScreenCaptureCallback can crash the process if the
+    // Expo module registry is not ready — never let that take down the UI.
     const ScreenCapture = await import("expo-screen-capture");
     if (enabled) await ScreenCapture.preventScreenCaptureAsync();
     else await ScreenCapture.allowScreenCaptureAsync();
   } catch {
-    /* platform may not support */
+    /* platform / native module may not support */
   }
 }
