@@ -34,9 +34,8 @@ async function tryRefresh(): Promise<boolean> {
 async function handleUnauthorized() {
   await clearLocalClientState().catch(() => undefined);
   if (typeof window !== "undefined" && !window.location.pathname.startsWith("/auth")) {
-    const invite = sessionStorage.getItem("quepii_pending_invite");
-    const q = invite ? `?next=${encodeURIComponent(`/connect?token=${encodeURIComponent(invite)}`)}` : "";
-    window.location.href = `/auth${q}`;
+    sessionStorage.setItem("quepii_session_ended", "SESSION_REVOKED");
+    window.location.href = "/auth?ended=1";
   }
 }
 

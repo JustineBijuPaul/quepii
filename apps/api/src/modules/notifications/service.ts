@@ -130,18 +130,22 @@ export async function notifyUserDevices(
             : "New message",
     };
 
-    // Dev/test sink — real FCM/APNs/WebPush adapters plug in here without changing callers.
+    // Worker adapters deliver via provider; token stays in private Redis (never logged).
     const fingerprint = createHash("sha256").update(String(row.token)).digest("hex").slice(0, 12);
     await redis.lpush(
       "push:outbox",
       JSON.stringify({
         at: new Date().toISOString(),
         provider: row.provider,
+        token: row.token,
+        token_id: row.id,
+        device_id: row.device_id,
         token_fp: fingerprint,
+        attempts: 0,
         payload: safePayload,
       }),
     );
-    await redis.ltrim("push:outbox", 0, 199);
+    await redis.ltrim("push:outbox", 0, 999);
     sent += 1;
   }
   return { sent };

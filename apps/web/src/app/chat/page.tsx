@@ -7,10 +7,14 @@ import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
 import { encodeBytes, getMessagingProtocol } from "@/lib/keystore";
 import { encryptAndUploadMedia } from "@/lib/media";
+import { mediaValidationMessage, validateMediaBytes } from "@/lib/media-validate";
 import { getAccessToken } from "@/lib/session";
 import { PrivacyShield } from "@/components/PrivacyShield";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
 import { AsyncStateView, OfflineBanner } from "@/components/AsyncStateView";
+import { MediaViewer } from "@/components/MediaViewer";
+import { VoiceRecorder } from "@/components/VoiceRecorder";
+import { CallOverlay } from "@/components/CallOverlay";
 import { enqueueEncrypted, requeueFailed, listOutbox } from "@/lib/offline-queue";
 import { ensureOutboxLifecycle, onOutboxFlush, runOutboxFlush } from "@/lib/outbox-controller";
 import {
@@ -27,6 +31,8 @@ import {
   reactionsForMessage,
   REACTION_EMOJIS,
 } from "@/lib/reactions";
+import { createCallController } from "@/lib/webrtc-call";
+import { wsReconnectDelayMs } from "@/lib/ws-lifecycle";
 
 /**
  * Chat encrypts locally before send and decrypts locally on receive.
@@ -47,20 +53,33 @@ export default function ChatPage() {
   const [ready, setReady] = useState(false);
   const [pageState, setPageState] = useState<"loading" | "ready" | "failed">("loading");
   const [stickerKeys, setStickerKeys] = useState<string[]>([]);
-  const [recording, setRecording] = useState(false);
   const [presence, setPresence] = useState<string>("offline");
   const [typing, setTyping] = useState(false);
-  const [callId, setCallId] = useState<string | null>(null);
-  const [callStatus, setCallStatus] = useState<string | null>(null);
+  const [wsLabel, setWsLabel] = useState("Connecting…");
   const [online, setOnline] = useState(
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
   const [syncing, setSyncing] = useState(false);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<{
+    mediaId: string;
+    mediaKey: string;
+    nonce: string;
+    mime?: string;
+  } | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const callRef = useRef(createCallController());
   const messagesRef = useRef<SyncedChatMessage[]>([]);
   messagesRef.current = messages;
+
+  useEffect(() => {
+    const c = callRef.current;
+    return () => c.dispose();
+  }, []);
 
   const refreshFromServer = useCallback(async (convId: string) => {
     setSyncing(true);
@@ -203,12 +222,13 @@ export default function ChatPage() {
 
     function connect() {
       if (closed) return;
+      setWsLabel(attempt > 0 ? "Reconnecting…" : "Connecting…");
       const ws = new WebSocket(`${base}/v1/ws`, ["quepii", `bearer.${token}`]);
       wsRef.current = ws;
       ws.onopen = () => {
         attempt = 0;
+        setWsLabel("Connected");
         ws.send(JSON.stringify({ type: "auth", payload: { access_token: token } }));
-        // Reconnect order: authenticate → sync missed → flush outbox
         void refreshFromServer(conversationId!).then(() => runOutboxFlush());
       };
       ws.onmessage = (ev) => {
@@ -223,16 +243,8 @@ export default function ChatPage() {
             setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
             void refreshFromServer(conversationId!);
           }
-          if (msg.type === "call.signal") {
-            const action = String(msg.payload?.action ?? "");
-            const id = String(msg.payload?.call_id ?? "");
-            if (action === "incoming") {
-              setCallId(id);
-              setCallStatus(`Incoming ${String(msg.payload?.call_type ?? "audio")} call`);
-            } else if (action === "end" || action === "reject") {
-              setCallStatus(action);
-              setCallId(null);
-            }
+          if (msg.type === "call.signal" && msg.payload) {
+            void callRef.current.handleSignal(msg.payload);
           }
         } catch {
           /* ignore */
@@ -242,7 +254,8 @@ export default function ChatPage() {
         wsRef.current = null;
         if (closed) return;
         attempt += 1;
-        const delay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt, 5));
+        setWsLabel("Connection lost. Reconnecting…");
+        const delay = wsReconnectDelayMs(attempt);
         retryTimer = setTimeout(connect, delay);
       };
     }
@@ -270,26 +283,10 @@ export default function ChatPage() {
   async function startCall(call_type: "audio" | "video") {
     setError(null);
     try {
-      const result = await api.createCall({
-        call_type,
-        callee_device_id: partnerDeviceId ?? undefined,
-      });
-      setCallId(result.call_id);
-      setCallStatus(`${call_type} call ${result.status}`);
+      await callRef.current.startOutgoing(call_type, partnerDeviceId);
     } catch (err) {
       setError(userFacingMessage(err, "Call failed"));
     }
-  }
-
-  async function hangup() {
-    if (!callId) return;
-    try {
-      await api.endCall(callId);
-    } catch {
-      /* ignore */
-    }
-    setCallId(null);
-    setCallStatus("ended");
   }
 
   async function ensureOutboundSession(remoteDeviceId: string) {
@@ -451,6 +448,19 @@ export default function ChatPage() {
     if (sticker || m.message_type === "sticker") {
       return sticker ? `Sticker: ${sticker}` : m.plaintext;
     }
+    try {
+      const parsed = JSON.parse(m.plaintext) as { media_id?: string; mime?: string };
+      if (parsed.media_id) {
+        if (m.message_type === "voice_note") return "Voice note";
+        if (m.message_type === "snap") return "Snap";
+        if (parsed.mime?.startsWith("image/")) return "Photo";
+        if (parsed.mime?.startsWith("video/")) return "Video";
+        if (parsed.mime?.startsWith("audio/")) return "Audio";
+        return "Attachment";
+      }
+    } catch {
+      /* plain text */
+    }
     return m.plaintext;
   }
 
@@ -463,15 +473,34 @@ export default function ChatPage() {
   async function onPickFile(file: File | null, asSnap = false) {
     if (!file || !conversationId || !partnerDeviceId) return;
     setError(null);
+    uploadAbortRef.current?.abort();
+    const abort = new AbortController();
+    uploadAbortRef.current = abort;
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const kind = asSnap ? "snap" : file.type.startsWith("image/") ? "image" : "file";
-      const uploaded = await encryptAndUploadMedia(bytes, kind, file.type || undefined);
+      const validated = validateMediaBytes(bytes, file.type || undefined);
+      if (!validated.ok) {
+        setError(mediaValidationMessage(validated.reason));
+        return;
+      }
+      const kind = asSnap ? "snap" : validated.kind;
+      const uploaded = await encryptAndUploadMedia(
+        bytes,
+        kind,
+        validated.mediaType,
+        undefined,
+        {
+          signal: abort.signal,
+          skipValidate: true,
+          onProgress: (p) => setUploadStatus(p.state),
+        },
+      );
       const envelope = JSON.stringify({
         media_id: uploaded.mediaId,
         media_key: encodePublicKey(uploaded.mediaKey),
         nonce: encodePublicKey(uploaded.nonce),
         name_hint: file.name.slice(0, 64),
+        mime: validated.mediaType,
       });
       const messageId = await sendEncryptedPayload(envelope, asSnap ? "snap" : "media");
       await api.linkMessageMedia(messageId, uploaded.mediaId);
@@ -486,42 +515,57 @@ export default function ChatPage() {
       } else {
         setStatus("Encrypted media uploaded");
       }
+      setUploadStatus(null);
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setUploadStatus("CANCELLED");
+        return;
+      }
       setError(userFacingMessage(err, "Media send failed"));
+      setUploadStatus("FAILED");
     }
   }
 
-  async function toggleVoiceNote() {
-    if (recording) return;
+  async function sendVoiceBlob(blob: Blob, durationSeconds: number) {
     setError(null);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const uploaded = await encryptAndUploadMedia(
+      bytes,
+      "voice_note",
+      blob.type || "audio/webm",
+      durationSeconds,
+      { skipValidate: false },
+    );
+    const envelope = JSON.stringify({
+      media_id: uploaded.mediaId,
+      media_key: encodePublicKey(uploaded.mediaKey),
+      nonce: encodePublicKey(uploaded.nonce),
+      mime: blob.type || "audio/webm",
+      duration_seconds: durationSeconds,
+    });
+    const messageId = await sendEncryptedPayload(envelope, "voice_note");
+    await api.linkMessageMedia(messageId, uploaded.mediaId);
+    setStatus("Encrypted voice note sent");
+  }
+
+  function tryOpenMedia(plaintext: string) {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (ev) => chunks.push(ev.data);
-      setRecording(true);
-      recorder.start();
-      await new Promise((r) => setTimeout(r, 2500));
-      await new Promise<void>((resolve) => {
-        recorder.onstop = () => resolve();
-        recorder.stop();
-      });
-      stream.getTracks().forEach((t) => t.stop());
-      setRecording(false);
-      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      const uploaded = await encryptAndUploadMedia(bytes, "voice_note", blob.type, 3);
-      const envelope = JSON.stringify({
-        media_id: uploaded.mediaId,
-        media_key: encodePublicKey(uploaded.mediaKey),
-        nonce: encodePublicKey(uploaded.nonce),
-      });
-      const messageId = await sendEncryptedPayload(envelope, "voice_note");
-      await api.linkMessageMedia(messageId, uploaded.mediaId);
-      setStatus("Encrypted voice note sent");
-    } catch (err) {
-      setRecording(false);
-      setError(userFacingMessage(err, "Voice note failed"));
+      const parsed = JSON.parse(plaintext) as {
+        media_id?: string;
+        media_key?: string;
+        nonce?: string;
+        mime?: string;
+      };
+      if (parsed.media_id && parsed.media_key && parsed.nonce) {
+        setViewer({
+          mediaId: parsed.media_id,
+          mediaKey: parsed.media_key,
+          nonce: parsed.nonce,
+          mime: parsed.mime,
+        });
+      }
+    } catch {
+      /* not media */
     }
   }
 
@@ -548,15 +592,40 @@ export default function ChatPage() {
 
   return (
     <PrivacyShield>
+      <CallOverlay controller={callRef.current} partnerName={partnerName} />
+      <MediaViewer
+        open={Boolean(viewer)}
+        mediaId={viewer?.mediaId ?? null}
+        mediaKey={viewer?.mediaKey ?? null}
+        nonce={viewer?.nonce ?? null}
+        mimeHint={viewer?.mime}
+        onClose={() => setViewer(null)}
+      />
       <main
         id="main"
         style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
+        }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          const file = e.dataTransfer.files?.[0] ?? null;
+          if (file) void onPickFile(file, false);
+        }}
       >
         <Panel title={`Chat with ${partnerName}`}>
           <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
             Messages are encrypted on this device before upload. The server only sees ciphertext.
           </p>
           <OfflineBanner online={online} />
+          {dragOver ? (
+            <p style={{ color: "var(--qp-accent)" }} aria-live="polite">
+              Drop file to encrypt & send
+            </p>
+          ) : null}
           {pageState === "loading" ? <AsyncStateView state="loading" /> : null}
           {pageState === "failed" ? (
             <AsyncStateView
@@ -569,7 +638,8 @@ export default function ChatPage() {
           <p aria-live="polite" style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
             Presence: {presence}
             {typing ? " · partner is typing" : ""}
-            {callStatus ? ` · ${callStatus}` : ""}
+            {` · ${wsLabel}`}
+            {uploadStatus ? ` · Upload: ${uploadStatus}` : ""}
           </p>
           <div
             role="log"
@@ -610,7 +680,19 @@ export default function ChatPage() {
                       {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
                     </div>
                     {body ? (
-                      <SafeLinkCard text={body} />
+                      <>
+                        <SafeLinkCard text={body} />
+                        {m.plaintext?.includes("media_id") ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => tryOpenMedia(m.plaintext!)}
+                            aria-label="Open attachment"
+                          >
+                            Open securely
+                          </Button>
+                        ) : null}
+                      </>
                     ) : m.decrypt_error ? (
                       <div style={{ color: "var(--qp-danger)" }} role="alert">
                         Unable to decrypt securely
@@ -752,9 +834,21 @@ export default function ChatPage() {
                 onChange={(e) => onPickFile(e.target.files?.[0] ?? null, true)}
               />
             </label>
-            <Button type="button" variant="ghost" disabled={recording || !ready} onClick={toggleVoiceNote}>
-              {recording ? "Recording…" : "Voice note (2.5s)"}
-            </Button>
+            {uploadStatus === "UPLOADING" || uploadStatus === "ENCRYPTING" ? (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={() => {
+                  uploadAbortRef.current?.abort();
+                  setUploadStatus("CANCELLED");
+                }}
+              >
+                Cancel upload
+              </Button>
+            ) : null}
+          </div>
+          <div style={{ marginTop: "0.75rem" }}>
+            <VoiceRecorder disabled={!ready} onRecorded={sendVoiceBlob} />
           </div>
           {status ? (
             <p style={{ color: "var(--qp-accent)" }} aria-live="polite">
@@ -767,17 +861,24 @@ export default function ChatPage() {
             </p>
           ) : null}
           <div style={{ marginTop: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-            <Button variant="ghost" type="button" disabled={!ready} onClick={() => startCall("audio")}>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={!ready}
+              onClick={() => void startCall("audio")}
+              aria-label="Start audio call"
+            >
               Audio call
             </Button>
-            <Button variant="ghost" type="button" disabled={!ready} onClick={() => startCall("video")}>
+            <Button
+              variant="ghost"
+              type="button"
+              disabled={!ready}
+              onClick={() => void startCall("video")}
+              aria-label="Start video call"
+            >
               Video call
             </Button>
-            {callId ? (
-              <Button variant="danger" type="button" onClick={hangup}>
-                End call
-              </Button>
-            ) : null}
             <Button variant="ghost" onClick={() => router.push("/settings")}>
               Settings
             </Button>

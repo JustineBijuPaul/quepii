@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { validateMediaBytes } from "./media-validate.js";
+
+test("rejects empty and oversized", () => {
+  assert.equal(validateMediaBytes(new Uint8Array(0)).ok, false);
+  assert.equal(validateMediaBytes(new Uint8Array(26 * 1024 * 1024), "image/jpeg").ok, false);
+});
+
+test("accepts jpeg magic bytes", () => {
+  const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const r = validateMediaBytes(bytes, "image/jpeg");
+  assert.equal(r.ok, true);
+});
+
+test("rejects mime/magic mismatch", () => {
+  const bytes = new Uint8Array([0x00, 0x01, 0x02, 0x03, 0, 0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(validateMediaBytes(bytes, "image/jpeg").ok, false);
+});
+
+test("accepts voice note mime", () => {
+  const r = validateMediaBytes(new Uint8Array([1, 2, 3]), "audio/webm");
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.kind, "voice_note");
+});

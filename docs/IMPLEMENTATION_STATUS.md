@@ -364,6 +364,18 @@ Full report: `docs/MODULES_53_57_IMPLEMENTATION_REPORT.md`.
 
 Full report: `docs/MODULES_58_62_IMPLEMENTATION_REPORT.md`.
 
+## Modules 63–67 — Media / privacy / realtime / push / WebRTC (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 63 | Web media & voice | PARTIAL | validate/viewer/recorder; browser E2E open |
+| 64 | Web privacy & security | PARTIAL | SessionEnded + existing shield/CSP |
+| 65 | Realtime infrastructure | PARTIAL | ws-lifecycle + mobile ping |
+| 66 | Push worker & providers | PARTIAL | FCM/APNs/Expo/WebPush adapters; live E2E open |
+| 67 | WebRTC calling | PARTIAL | RTCPeerConnection web; mobile client open |
+
+Full report: `docs/MODULES_63_67_IMPLEMENTATION_REPORT.md`.
+
 ## Modules 11–15 status matrix
 
 | Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |

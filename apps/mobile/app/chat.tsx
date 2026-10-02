@@ -251,9 +251,14 @@ export default function ChatScreen() {
       }
       connect();
     })();
+    const ping = setInterval(() => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
+    }, 25_000);
     return () => {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      clearInterval(ping);
       wsRef.current?.close();
       wsRef.current = null;
     };

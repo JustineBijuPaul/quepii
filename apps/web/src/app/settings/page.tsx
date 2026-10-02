@@ -207,6 +207,15 @@ export default function SettingsPage() {
         ) : null}
 
         {status ? <p style={{ color: "var(--qp-accent)" }}>{status}</p> : null}
+        <div style={{ marginTop: "1rem" }}>
+          <p style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
+            Session tokens stay in this browser tab&apos;s session storage. Device keys and encrypted
+            outbox live in IndexedDB. See Devices to revoke other sessions.
+          </p>
+          <Button variant="ghost" onClick={() => router.push("/devices")}>
+            Manage devices
+          </Button>
+        </div>
         <div style={{ marginTop: "1.25rem", display: "flex", gap: "0.5rem" }}>
           <Button variant="ghost" onClick={() => router.push("/chat")}>
             Back to chat

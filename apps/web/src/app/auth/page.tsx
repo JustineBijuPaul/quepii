@@ -15,6 +15,7 @@ import { bootstrapWebSession, captureInviteFromLocation } from "@/lib/bootstrap"
 import { bindDeviceId, loadOrCreateDeviceKeys } from "@/lib/keystore";
 import { setSession } from "@/lib/session";
 import { userFacingMessage } from "@/lib/user-facing-error";
+import { SessionEnded } from "@/components/SessionEnded";
 
 function queryParam(name: string): string | null {
   if (typeof window === "undefined") return null;
@@ -30,9 +31,20 @@ export default function AuthPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [booting, setBooting] = useState(true);
+  const [sessionEnded, setSessionEnded] = useState<string | null>(null);
 
   useEffect(() => {
     captureInviteFromLocation();
+    const ended =
+      queryParam("ended") === "1"
+        ? sessionStorage.getItem("quepii_session_ended") ?? "SESSION_EXPIRED"
+        : null;
+    if (ended) {
+      sessionStorage.removeItem("quepii_session_ended");
+      setSessionEnded(ended);
+      setBooting(false);
+      return;
+    }
     const next = queryParam("next");
     const token = queryParam("token");
     if (token) rememberPendingInvite(token);
@@ -89,6 +101,18 @@ export default function AuthPage() {
       <main style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
         <p style={{ color: "var(--qp-ink-muted)" }}>Restoring session…</p>
       </main>
+    );
+  }
+
+  if (sessionEnded) {
+    return (
+      <SessionEnded
+        reason={sessionEnded}
+        onContinue={() => {
+          setSessionEnded(null);
+          router.replace("/auth");
+        }}
+      />
     );
   }
 
