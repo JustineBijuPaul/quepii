@@ -21,6 +21,7 @@
     "test:integration": "pnpm --filter @quepii/api test:integration",
     "test:security": "pnpm --filter @quepii/api test:security",
     "perf:baseline": "node scripts/perf/baseline.mjs",
+    "perf:client-budgets": "node scripts/perf/client-budgets.mjs",
     "load:auth": "node scripts/load/auth-messaging.mjs",
     "security:gate": "node scripts/ci/security-gate.mjs",
     "security:sast": "bash scripts/ci/sast-scan.sh",

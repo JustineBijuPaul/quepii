@@ -132,25 +132,33 @@ jobs:
           pnpm --filter @quepii/types build
           pnpm --filter @quepii/crypto build
           pnpm --filter @quepii/shared build
+          pnpm --filter @quepii/tokens build
           pnpm --filter @quepii/config build
           pnpm --filter @quepii/validation build
           pnpm --filter @quepii/protocol build
+          pnpm --filter @quepii/ui build
 
       - name: Typecheck
         run: |
           pnpm --filter @quepii/api typecheck
           pnpm --filter @quepii/worker typecheck
+          pnpm --filter @quepii/web typecheck
+          pnpm --filter @quepii/mobile typecheck
 
       - name: Unit tests
         run: |
           pnpm --filter @quepii/crypto test
           pnpm --filter @quepii/shared test
+          pnpm --filter @quepii/tokens test
           pnpm --filter @quepii/config test
           pnpm --filter @quepii/api test
           pnpm --filter @quepii/worker test
 
       - name: Observability alert self-test
         run: node scripts/observability/alert-selftest.mjs
+
+      - name: Client performance budgets
+        run: pnpm perf:client-budgets
 
       - name: Migrate
         run: pnpm db:migrate

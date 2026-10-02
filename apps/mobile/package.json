@@ -19,6 +19,7 @@
     "@quepii/api-client": "workspace:*",
     "@quepii/crypto": "workspace:*",
     "@quepii/shared": "workspace:*",
+    "@quepii/tokens": "workspace:*",
     "@quepii/types": "workspace:*",
     "@react-native-community/netinfo": "^11.4.1",
     "expo": "~52.0.46",

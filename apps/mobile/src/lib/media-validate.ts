@@ -45,3 +45,18 @@ export function validateMediaBytes(
   }
   return { ok: true, kind, mediaType };
 }
+
+export function mediaValidationMessage(reason: string): string {
+  switch (reason) {
+    case "empty":
+      return "That file is empty.";
+    case "too_large":
+      return "That file is too large (max 25 MB).";
+    case "magic_mismatch":
+      return "That file doesn't look like a supported image.";
+    case "unsupported":
+      return "That file type isn't supported.";
+    default:
+      return "That file couldn't be used.";
+  }
+}

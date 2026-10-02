@@ -33,6 +33,7 @@ import {
 } from "@/lib/reactions";
 import { createCallController } from "@/lib/webrtc-call";
 import { wsReconnectDelayMs } from "@/lib/ws-lifecycle";
+import { copy } from "@quepii/tokens";
 
 /**
  * Chat encrypts locally before send and decrypts locally on receive.
@@ -70,6 +71,7 @@ export default function ChatPage() {
     mime?: string;
   } | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const callRef = useRef(createCallController());
@@ -241,7 +243,11 @@ export default function ChatPage() {
           if (msg.type === "typing") setTyping(msg.payload?.state === "start");
           if (msg.type === "message.new" && msg.payload) {
             setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
-            void refreshFromServer(conversationId!);
+            // Debounced sync for decryption — avoid full pull on every event (Module 89)
+            if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+            syncDebounceRef.current = setTimeout(() => {
+              void refreshFromServer(conversationId!);
+            }, 400);
           }
           if (msg.type === "call.signal" && msg.payload) {
             void callRef.current.handleSignal(msg.payload);
@@ -268,6 +274,7 @@ export default function ChatPage() {
     return () => {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       clearInterval(ping);
       wsRef.current?.close();
       wsRef.current = null;
@@ -464,11 +471,17 @@ export default function ChatPage() {
     return m.plaintext;
   }
 
-  const visibleMessages = messages.filter((m) => {
+  const filteredMessages = messages.filter((m) => {
     if (m.message_type === "reaction") return false;
     if (m.plaintext && parseReactionPayload(m.plaintext)) return false;
     return true;
   });
+  /** Module 89 — window DOM nodes; older history via pagination, not full mount. */
+  const RENDER_WINDOW = 120;
+  const visibleMessages =
+    filteredMessages.length > RENDER_WINDOW
+      ? filteredMessages.slice(filteredMessages.length - RENDER_WINDOW)
+      : filteredMessages;
 
   async function onPickFile(file: File | null, asSnap = false) {
     if (!file || !conversationId || !partnerDeviceId) return;
@@ -570,24 +583,8 @@ export default function ChatPage() {
   }
 
   function deliveryLabel(d?: UiDelivery): string {
-    switch (d) {
-      case "sending":
-        return "Sending";
-      case "queued":
-        return "Offline · queued";
-      case "retrying":
-        return "Retrying";
-      case "failed":
-        return "Failed";
-      case "sent":
-        return "Sent";
-      case "delivered":
-        return "Delivered";
-      case "read":
-        return "Read";
-      default:
-        return "";
-    }
+    if (!d) return "";
+    return copy.delivery[d] ?? "";
   }
 
   return (
@@ -603,7 +600,16 @@ export default function ChatPage() {
       />
       <main
         id="main"
-        style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}
+        style={{
+          minHeight: "100vh",
+          display: "flex",
+          flexDirection: "column",
+          padding: "1rem",
+          maxWidth: 960,
+          margin: "0 auto",
+          width: "100%",
+          boxSizing: "border-box",
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -618,7 +624,7 @@ export default function ChatPage() {
       >
         <Panel title={`Chat with ${partnerName}`}>
           <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
-            Messages are encrypted on this device before upload. The server only sees ciphertext.
+            {copy.security.encrypted}. The server only sees ciphertext.
           </p>
           <OfflineBanner online={online} />
           {dragOver ? (
@@ -647,10 +653,13 @@ export default function ChatPage() {
             aria-relevant="additions"
             style={{
               margin: "1rem 0",
-              maxHeight: 280,
+              flex: 1,
+              minHeight: "min(55vh, 520px)",
+              maxHeight: "min(65vh, 640px)",
               overflow: "auto",
               display: "grid",
               gap: "0.5rem",
+              alignContent: "start",
             }}
           >
             {ready && visibleMessages.length === 0 ? (

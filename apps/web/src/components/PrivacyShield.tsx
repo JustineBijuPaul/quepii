@@ -80,7 +80,8 @@ export function PrivacyShield({ children }: { children: ReactNode }) {
         }}
         aria-hidden={blocked || hidden}
       >
-        {children}
+        {/* Workspace may resolve two @types/react copies (@quepii/ui peer vs app). */}
+        {children as never}
       </div>
       {blocked ? (
         <div

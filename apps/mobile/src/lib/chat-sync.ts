@@ -24,6 +24,25 @@ export type SyncedChatMessage = {
   message_type?: string;
 };
 
+/** Module 88 — apply WS envelope without full sync round-trip (decrypt deferred). */
+export function applyInboundWsMessage(
+  existing: SyncedChatMessage[],
+  payload: Record<string, unknown>,
+): SyncedChatMessage[] {
+  const message_id = String(payload.message_id ?? "");
+  if (!message_id) return existing;
+  const incoming: SyncedChatMessage = {
+    message_id,
+    ciphertext: String(payload.ciphertext ?? ""),
+    protocol_header: payload.protocol_header ? String(payload.protocol_header) : undefined,
+    sender_device_id: payload.sender_device_id ? String(payload.sender_device_id) : undefined,
+    created_at: String(payload.created_at ?? new Date().toISOString()),
+    delivery: "delivered",
+    message_type: payload.message_type ? String(payload.message_type) : undefined,
+  };
+  return upsertByMessageId(existing, [incoming]);
+}
+
 async function decryptRow(m: {
   message_id: string;
   ciphertext: string;

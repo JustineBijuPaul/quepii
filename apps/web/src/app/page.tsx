@@ -5,6 +5,7 @@ import { ApkDownloadCard } from "@/components/ApkDownloadCard";
 export default function HomePage() {
   return (
     <main
+      id="main"
       style={{
         minHeight: "100vh",
         display: "grid",

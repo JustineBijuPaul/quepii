@@ -535,6 +535,18 @@ pnpm backup:restore-verify               →  RESTORE_OK (1s local)
 
 See `docs/MODULES_83_87_IMPLEMENTATION_REPORT.md`.
 
+## Modules 88–92 (Performance / UI Consistency / UX Completion)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 88 | Mobile performance | PARTIAL | FlatList windowing; WS debounce; media open | mobile typecheck | Device FPS/memory |
+| 89 | Web performance | PARTIAL | chat window/layout; budgets script | web typecheck; 28 unit | Lighthouse/CWV |
+| 90 | Cross-platform UI | PARTIAL | `@quepii/tokens`; DESIGN_SYSTEM.md | tokens 2/2 | Light theme; visual regression |
+| 91 | Mobile UX completion | PARTIAL | receive media/voice actions; shared copy | typecheck | Maestro; CallKit polish |
+| 92 | Web UX completion | PARTIAL | chat shell; #main; copy consistency | web tests | axe CI; Playwright |
+
+See `docs/MODULES_88_92_IMPLEMENTATION_REPORT.md`.
+
 ## Later / blocked
 
 | Feature | Status |

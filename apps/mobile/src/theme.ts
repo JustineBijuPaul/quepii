@@ -1,11 +1,20 @@
+import { color, radius, space } from "@quepii/tokens";
+
+/** Module 90 — mobile theme derived from shared tokens. */
 export const colors = {
-  bg: "#0f1419",
-  surface: "rgba(255,255,255,0.04)",
-  border: "rgba(255,255,255,0.12)",
-  ink: "#f2efe8",
-  muted: "#a8b0b8",
-  accent: "#3ecf8e",
-  accentInk: "#06140d",
-  danger: "#e85d5d",
-  warn: "#e0a354",
+  bg: color.bg0,
+  surface: color.surface,
+  border: color.border,
+  ink: color.ink,
+  muted: color.inkMuted,
+  accent: color.accent,
+  accentInk: color.accentInk,
+  danger: color.danger,
+  warn: color.warn,
+} as const;
+
+export const layout = {
+  space,
+  radius,
+  minTouch: 44,
 } as const;

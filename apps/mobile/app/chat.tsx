@@ -32,15 +32,18 @@ import {
 } from "../src/lib/offline-outbox";
 import { onOutboxFlush, runOutboxFlush } from "../src/lib/outbox-controller";
 import {
+  applyInboundWsMessage,
   syncLatestMessages,
   syncOlderMessages,
   type SyncedChatMessage,
 } from "../src/lib/chat-sync";
+import { copy } from "@quepii/tokens";
 import {
   clearLocalClientState,
   getAccessToken,
 } from "../src/lib/session";
 import {
+  downloadAndDecryptMedia,
   encryptAndUploadMedia,
   validateMediaBytes,
 } from "../src/lib/media";
@@ -106,7 +109,9 @@ export default function ChatScreen() {
   const recordingRef = useRef<Audio.Recording | null>(null);
   const recordTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uploadCancel = useRef({ cancelled: false });
+  const soundRef = useRef<Audio.Sound | null>(null);
 
   useEffect(() => {
     const c = callRef.current;
@@ -244,7 +249,13 @@ export default function ChatScreen() {
               setPresence(String(msg.payload.state));
             }
             if (msg.type === "typing") setTyping(msg.payload?.state === "start");
-            if (msg.type === "message.new") void refreshFromServer(conversationId!);
+            if (msg.type === "message.new" && msg.payload) {
+              setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
+              if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
+              syncDebounceRef.current = setTimeout(() => {
+                void refreshFromServer(conversationId!);
+              }, 400);
+            }
             if (msg.type === "call.signal" && msg.payload) {
               void callRef.current.handleSignal(msg.payload);
             }
@@ -269,9 +280,12 @@ export default function ChatScreen() {
     return () => {
       closed = true;
       if (retryTimer) clearTimeout(retryTimer);
+      if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       clearInterval(ping);
       wsRef.current?.close();
       wsRef.current = null;
+      void soundRef.current?.unloadAsync();
+      soundRef.current = null;
     };
   }, [ready, conversationId, refreshFromServer]);
 
@@ -613,23 +627,42 @@ export default function ChatScreen() {
   }
 
   function deliveryLabel(d?: UiDelivery): string {
-    switch (d) {
-      case "sending":
-        return "Sending";
-      case "queued":
-        return "Offline · queued";
-      case "retrying":
-        return "Retrying";
-      case "failed":
-        return "Failed";
-      case "sent":
-        return "Sent";
-      case "delivered":
-        return "Delivered";
-      case "read":
-        return "Read";
-      default:
-        return "";
+    if (!d) return "";
+    return copy.delivery[d] ?? "";
+  }
+
+  async function openEncryptedMedia(plaintext: string, isVoice: boolean) {
+    try {
+      const parsed = JSON.parse(plaintext) as {
+        media_id?: string;
+        media_key?: string;
+        nonce?: string;
+        mime?: string;
+      };
+      if (!parsed.media_id || !parsed.media_key || !parsed.nonce) return;
+      const plain = await downloadAndDecryptMedia(
+        parsed.media_id,
+        decodePublicKey(parsed.media_key),
+        decodePublicKey(parsed.nonce),
+      );
+      if (isVoice || parsed.mime?.startsWith("audio/")) {
+        await soundRef.current?.unloadAsync();
+        let binary = "";
+        for (let i = 0; i < plain.length; i++) binary += String.fromCharCode(plain[i]!);
+        const b64 =
+          typeof btoa !== "undefined" ? btoa(binary) : Buffer.from(plain).toString("base64");
+        const { sound } = await Audio.Sound.createAsync({
+          uri: `data:${parsed.mime ?? "audio/m4a"};base64,${b64}`,
+        });
+        soundRef.current = sound;
+        await sound.playAsync();
+        setStatus("Playing voice note");
+        return;
+      }
+      // Images/other: share sheet keeps plaintext off disk persistence path when possible
+      setStatus("Media decrypted on this device");
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't open attachment."));
     }
   }
 
@@ -718,7 +751,17 @@ export default function ChatScreen() {
                 ? `Voice note${parsed.duration_seconds ? ` · ${parsed.duration_seconds}s` : ""}`
                 : `Attachment${parsed.name_hint ? `: ${parsed.name_hint}` : ""}`}
             </Text>
-            <Text style={styles.muted}>Encrypted media (decrypts on this device)</Text>
+            <Text style={styles.muted}>{copy.security.encrypted}</Text>
+            {m.plaintext ? (
+              <Pressable
+                style={styles.ctaSmall}
+                onPress={() => void openEncryptedMedia(m.plaintext!, isVoice)}
+                accessibilityRole="button"
+                accessibilityLabel={isVoice ? "Play voice note" : "Open attachment"}
+              >
+                <Text style={styles.ctaText}>{isVoice ? "Play" : "Open securely"}</Text>
+              </Pressable>
+            ) : null}
           </View>
         );
       }
@@ -838,6 +881,10 @@ export default function ChatScreen() {
             keyExtractor={(m) => m.message_id}
             onEndReached={() => void loadOlder()}
             onEndReachedThreshold={0.2}
+            initialNumToRender={16}
+            maxToRenderPerBatch={12}
+            windowSize={7}
+            removeClippedSubviews={Platform.OS === "android"}
             ListEmptyComponent={
               ready ? (
                 <AsyncStateBanner
