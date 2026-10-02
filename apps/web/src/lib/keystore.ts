@@ -1,5 +1,4 @@
 import {
-  MemorySessionStore,
   X3DHSessionProtocol,
   decodePublicKey,
   encodePublicKey,
@@ -9,7 +8,9 @@ import {
   type DeviceCryptoStore,
   type IdentityKeyPair,
   type LocalPreKeyMaterial,
+  type SessionStore,
 } from "@quepii/crypto";
+import { IndexedDbSessionStore, wipeSessionStore } from "./session-store";
 
 const DB_NAME = "quepii-crypto-v1";
 const STORE = "keys";
@@ -68,7 +69,8 @@ async function idbSet(key: string, value: unknown): Promise<void> {
   });
 }
 
-let memorySessions = new MemorySessionStore();
+/** Durable ratchet store (Module 44) — survives refresh/restart. */
+let sessionStore: SessionStore = new IndexedDbSessionStore();
 let protocol: X3DHSessionProtocol | null = null;
 
 function toMaterial(stored: StoredDeviceKeys): {
@@ -241,19 +243,21 @@ export async function getMessagingProtocol(): Promise<X3DHSessionProtocol> {
   if (!stored) {
     throw new Error("SESSION_INVALID: device keys not initialized");
   }
-  protocol = new X3DHSessionProtocol(memorySessions, deviceStoreFrom(stored));
+  protocol = new X3DHSessionProtocol(sessionStore, deviceStoreFrom(stored));
   return protocol;
 }
 
 export async function resetSessionMemory(): Promise<void> {
-  memorySessions = new MemorySessionStore();
   protocol = null;
+  await wipeSessionStore().catch(() => undefined);
+  sessionStore = new IndexedDbSessionStore();
 }
 
 /** Wipe IndexedDB crypto material (logout / device revoke). Not forensic erase. */
 export async function wipeDeviceKeys(): Promise<void> {
-  memorySessions = new MemorySessionStore();
   protocol = null;
+  await wipeSessionStore().catch(() => undefined);
+  sessionStore = new IndexedDbSessionStore();
   await new Promise<void>((resolve, reject) => {
     const req = indexedDB.deleteDatabase(DB_NAME);
     req.onsuccess = () => resolve();

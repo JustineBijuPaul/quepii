@@ -1,0 +1,129 @@
+/**
+ * Module 45 — Conversation sync helpers for the web client.
+ *
+ * Server message listing is newest-first with cursors for *older* pages.
+ * Reconnect recovery therefore re-fetches the latest page (no cursor) and
+ * upserts by message_id. Older pagination uses the saved older cursor.
+ */
+
+import { api } from "./api";
+import { decodeBytes, getMessagingProtocol } from "./keystore";
+import {
+  loadSyncCursor,
+  mergeDelivery,
+  saveSyncCursor,
+  upsertByMessageId,
+  type UiDelivery,
+} from "./sync-state";
+
+export type SyncedChatMessage = {
+  message_id: string;
+  ciphertext: string;
+  protocol_header?: string;
+  sender_device_id?: string;
+  created_at: string;
+  plaintext?: string;
+  decrypt_error?: string;
+  delivery?: UiDelivery;
+};
+
+async function decryptRow(
+  m: {
+    message_id: string;
+    ciphertext: string;
+    protocol_header?: string;
+    sender_device_id?: string;
+    created_at: string;
+  },
+): Promise<SyncedChatMessage> {
+  const row: SyncedChatMessage = {
+    message_id: m.message_id,
+    ciphertext: m.ciphertext,
+    protocol_header: m.protocol_header,
+    sender_device_id: m.sender_device_id,
+    created_at: m.created_at,
+    delivery: "delivered",
+  };
+  if (m.protocol_header && m.sender_device_id) {
+    try {
+      const protocol = await getMessagingProtocol();
+      const plain = await protocol.decrypt(
+        m.sender_device_id,
+        decodeBytes(m.ciphertext),
+        decodeBytes(m.protocol_header),
+      );
+      row.plaintext = new TextDecoder().decode(plain);
+    } catch {
+      row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
+    }
+  }
+  return row;
+}
+
+/** Initial / reconnect: newest page, merge into existing, never regress delivery. */
+export async function syncLatestMessages(
+  conversationId: string,
+  existing: SyncedChatMessage[] = [],
+): Promise<{ messages: SyncedChatMessage[]; olderCursor: string | null }> {
+  const sync = await api.syncMessages(conversationId);
+  const decrypted: SyncedChatMessage[] = [];
+  for (const m of sync.messages ?? []) {
+    decrypted.push(await decryptRow(m));
+  }
+  const merged = upsertByMessageId(existing, decrypted).map((row) => {
+    const prev = existing.find((e) => e.message_id === row.message_id);
+    if (!prev) return row;
+    return {
+      ...prev,
+      ...row,
+      plaintext: row.plaintext ?? prev.plaintext,
+      delivery: mergeDelivery(prev.delivery, row.delivery ?? "delivered"),
+    };
+  });
+  if (sync.next_cursor) {
+    await saveSyncCursor(conversationId, sync.next_cursor);
+  }
+  return { messages: merged, olderCursor: sync.next_cursor };
+}
+
+/** Load older history using persisted cursor. */
+export async function syncOlderMessages(
+  conversationId: string,
+  existing: SyncedChatMessage[],
+): Promise<{ messages: SyncedChatMessage[]; olderCursor: string | null; exhausted: boolean }> {
+  const cursor = await loadSyncCursor(conversationId);
+  if (!cursor) {
+    return { messages: existing, olderCursor: null, exhausted: true };
+  }
+  const sync = await api.syncMessages(conversationId, cursor);
+  const decrypted: SyncedChatMessage[] = [];
+  for (const m of sync.messages ?? []) {
+    decrypted.push(await decryptRow(m));
+  }
+  const merged = upsertByMessageId(existing, decrypted);
+  if (sync.next_cursor) {
+    await saveSyncCursor(conversationId, sync.next_cursor);
+  }
+  return {
+    messages: merged,
+    olderCursor: sync.next_cursor,
+    exhausted: !sync.next_cursor || (sync.messages?.length ?? 0) === 0,
+  };
+}
+
+export function applyInboundWsMessage(
+  existing: SyncedChatMessage[],
+  payload: Record<string, unknown>,
+): SyncedChatMessage[] {
+  const message_id = String(payload.message_id ?? "");
+  if (!message_id) return existing;
+  const incoming: SyncedChatMessage = {
+    message_id,
+    ciphertext: String(payload.ciphertext ?? ""),
+    protocol_header: payload.protocol_header ? String(payload.protocol_header) : undefined,
+    sender_device_id: payload.sender_device_id ? String(payload.sender_device_id) : undefined,
+    created_at: String(payload.created_at ?? new Date().toISOString()),
+    delivery: "delivered",
+  };
+  return upsertByMessageId(existing, [incoming]);
+}

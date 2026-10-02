@@ -22,7 +22,7 @@
 
 - Module-level “PARTIAL” hid concrete gaps: **unwired offline flush** (`flushOutbox` never called), **no client WebRTC**, **no push provider adapters**, **no email transport**, **empty Terraform**, **no Vault**, **admin MFA column-only**, **full DH Double Ratchet Gate 1**.
 - Security regression **64/64 PASS** (prior audit re-run); E2EE server ciphertext path remains sound under sentinels.
-- Shipping crypto = **X3DH + symmetric ratchet + limited skip/replay**. **DH ratchet / full Double Ratchet = NOT IMPLEMENTED / BLOCKED**. Session store = **MemorySessionStore** (not durable across reload).
+- Shipping crypto = **X3DH + symmetric ratchet + limited skip/replay**. **DH ratchet / full Double Ratchet = NOT IMPLEMENTED / BLOCKED**. Session store = **IndexedDbSessionStore (web) / SecureSessionStore (mobile)** (Module 44); `MemorySessionStore` remains for unit tests only.
 - OCI evidence = **compose + Caddy + shell deploy** on a VM shape; **not** managed VCN/NSG/IAM/Vault as code.
 - Final production posture unchanged: **PASS WITH CONDITIONS**.
 
@@ -198,7 +198,7 @@
 | 08 | 08.10 Out-of-order messages | PARTIAL | counter skip up to 256; intermediates discarded | PARTIALLY TESTED | Skipped-key store | NO | P1 |
 | 08 | 08.11 Skipped keys store | NOT IMPLEMENTED | advances chain without MK cache | NOT TESTED | MK map | NO | P1 |
 | 08 | 08.12 Replay protection | IMPLEMENTED | `usedRecvCounters` | TESTED | — | NO | P0 |
-| 08 | 08.13 Session persistence | NOT IMPLEMENTED | `MemorySessionStore` only in clients | NOT TESTED | Durable store | YES† | P1 |
+| 08 | 08.13 Session persistence | IMPLEMENTED | `IndexedDbSessionStore` / `SecureSessionStore` | PARTIALLY TESTED | Browser E2E restore | NO | P1 |
 | 08 | 08.14 Session recovery | NOT IMPLEMENTED | lost on reload | NOT TESTED | — | YES† | P1 |
 | 08 | 08.15 Multi-device sessions | PARTIAL | per-device prekeys; client complexity | PARTIALLY TESTED | Full matrix | NO | P1 |
 | 08 | 08.16 Forward secrecy | PARTIAL | ephemeral X3DH + chain advance; no DH ratchet FS | PARTIALLY TESTED | Full FS | COND | P1 |
@@ -240,7 +240,7 @@
 | 11 | 11.3 Cursor | IMPLEMENTED | opaque + legacy | TESTED | Drop legacy | NO | P2 |
 | 11 | 11.4 Pagination | IMPLEMENTED | limit clamp | TESTED | — | NO | P1 |
 | 11 | 11.5 Offline queue | PARTIAL | IDB enqueue | NOT TESTED | Flush | YES | P0 |
-| 11 | 11.6 Offline flush/retry | BROKEN | `flushOutbox` exported, **never called** | NOT TESTED | Wire online listener | YES | P0 |
+| 11 | 11.6 Offline flush/retry | IMPLEMENTED | `outbox-controller` + chat lifecycle | PARTIALLY TESTED | Browser E2E | NO | P0 |
 | 11 | 11.7 Deduplication | IMPLEMENTED | server idempotency | PARTIALLY TESTED | — | NO | P1 |
 | 11 | 11.8 Ordering | PARTIAL | server order | PARTIALLY TESTED | — | NO | P2 |
 | 11 | 11.9 Conflict handling | PARTIAL | last-write via idemp | NOT TESTED | Spec | NO | P2 |
@@ -394,7 +394,7 @@
 | 22 | FLAG_SECURE | NOT IMPLEMENTED | comment in _layout | NOT TESTED | Native | NO | P1 |
 | 22 | Deep links | IMPLEMENTED | shared allowlist | TESTED | — | NO | P0 |
 | 23 | Web outbox enqueue | IMPLEMENTED | offline-queue | NOT TESTED | — | NO | P1 |
-| 23 | Web outbox flush | BROKEN | never called | NOT TESTED | Wire | YES | P0 |
+| 23 | Web outbox flush | IMPLEMENTED | online/visibility/startup/WS | PARTIALLY TESTED | — | NO | P0 |
 | 23 | Logout wipe | IMPLEMENTED | session.ts | NOT TESTED | — | NO | P1 |
 | 23 | Mobile offline | NOT IMPLEMENTED | ChatScreen stub | NOT TESTED | Queue | COND | P1 |
 | 24 | Block/unblock | IMPLEMENTED | blocks module | TESTED | — | NO | P0 |
@@ -567,7 +567,7 @@
 
 See matrix above. Highest-impact **BROKEN** items:
 
-1. **11.6 / 11.12 / 23 / 37 Offline flush** — `flushOutbox` imported in `apps/web/src/app/chat/page.tsx` but never invoked; offline messages enqueue then never auto-send.
+1. ~~**11.6 / 11.12 / 23 / 37 Offline flush**~~ — **FIXED (2026-10-02 Modules 43–47):** `outbox-controller` wires flush on online/visibility/startup/WS reconnect; see `docs/MODULE_43_OFFLINE_RELIABILITY.md`.
 2. **19 WebRTC product** — signaling without peer connection is not a callable product.
 
 ---
@@ -584,7 +584,7 @@ See matrix above. Highest-impact **BROKEN** items:
 | Post-compromise security | **NOT IMPLEMENTED** | no DH heal |
 | Skipped-key store | **NOT IMPLEMENTED** | skips advance without MK cache |
 | Replay protection | **IMPLEMENTED** | usedRecvCounters |
-| Session persistence | **NOT IMPLEMENTED** | MemorySessionStore |
+| Session persistence | **IMPLEMENTED** | `IndexedDbSessionStore` (web) / `SecureSessionStore` (mobile); see Module 44 |
 | Private keys on server | **DENIED** | public-only schemas + tests |
 | Where private keys live | **CLIENT** | web IDB / mobile SecureStore |
 
@@ -678,7 +678,7 @@ See matrix above. Highest-impact **BROKEN** items:
 
 | ID | Title | Blocker |
 | -- | ----- | ------- |
-| FL-P0-01 | Offline outbox flush never wired (`flushOutbox`) | YES (reliability) |
+| FL-P0-01 | Offline outbox flush never wired (`flushOutbox`) | RESOLVED — Module 43 (2026-10-02) |
 | FL-P0-02 | (None new beyond prior P0 absence for E2EE breach) | — |
 
 ### P1

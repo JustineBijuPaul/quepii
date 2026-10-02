@@ -1,8 +1,8 @@
 # Quepii — Implementation Status
 
-**Updated:** 2026-10-01  
-**Scope focus:** Modules 01–42 (Foundation → Final Audit)  
-**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`
+**Updated:** 2026-10-02  
+**Scope focus:** Modules 01–47 (Foundation → Reliability)  
+**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md` + `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`
 
 ## Current architecture
 
@@ -312,11 +312,23 @@ quepii/
 
 ---
 
+## Modules 43–47 — Reliability foundation (2026-10-02)
+
+| Module | Area | Status | Evidence |
+| ------ | ---- | ------ | -------- |
+| 43 | Offline outbox | IMPLEMENTED | `offline-queue` v2 + `outbox-controller` |
+| 44 | Durable E2EE sessions | IMPLEMENTED | `IndexedDbSessionStore` / `SecureSessionStore` |
+| 45 | Message sync recovery | IMPLEMENTED | `chat-sync` + `sync-state` |
+| 46 | Local storage lifecycle | IMPLEMENTED | inventory + logout wipe |
+| 47 | Failure-state UX | IMPLEMENTED | `AsyncStateView` + chat wiring |
+
+Full report: `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`.
+
 ## Modules 11–15 status matrix
 
 | Module | Area | Status | Evidence | Tests | Security Risk | Remaining Work |
 | ------ | ---- | ------ | -------- | ----- | ------------- | -------------- |
-| 11 | Message Sync | NEEDS_PERFECTION | sync routes/cursors | security + unit | Low | multi-device offline |
+| 11 | Message Sync | NEEDS_PERFECTION | sync routes/cursors + Module 45 client | security + unit | Low | multi-device offline E2E |
 | 12 | Media/File | NEEDS_PERFECTION | media module + storage | security | Low–Med | chunked upload, S3 GC |
 | 13 | Voice Notes | NEEDS_PERFECTION | voice_note media kind + UI | via media tests | Low | mobile polish |
 | 14 | Stickers/Reactions | NEEDS_PERFECTION | sticker routes + E2EE msgs | security | Low | reaction UX |
@@ -498,6 +510,12 @@ See `docs/OPEN_DECISIONS.md`. Relevant: OD-002, OD-003, OD-007, OD-006.
 - `docs/SECURITY_VALIDATION_REPORT.md`
 - `docs/MODULES_36_40_IMPLEMENTATION_REPORT.md`
 - `docs/MODULES_41_42_IMPLEMENTATION_REPORT.md`
+- `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`
+- `docs/MODULE_43_OFFLINE_RELIABILITY.md`
+- `docs/MODULE_44_E2EE_SESSION_STORAGE.md`
+- `docs/MODULE_45_MESSAGE_SYNCHRONIZATION.md`
+- `docs/MODULE_46_LOCAL_STORAGE_SECURITY.md`
+- `docs/MODULE_47_FAILURE_STATE_UX.md`
 - `docs/FINAL_AUDIT_REPORT.md`
 - `docs/PRODUCTION_ENV_INVENTORY.md`
 - `docs/INCIDENT_RESPONSE_RUNBOOK.md`
