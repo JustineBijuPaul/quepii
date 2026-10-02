@@ -175,6 +175,19 @@ export default function SettingsScreen() {
         ) : null}
         {status ? <Text style={styles.status}>{status}</Text> : null}
 
+        <Text style={styles.section}>Profile</Text>
+        <Pressable
+          style={styles.cta}
+          onPress={() => router.push("/edit-profile")}
+          accessibilityRole="button"
+          accessibilityLabel="Edit profile and avatar"
+        >
+          <Text style={styles.ctaText}>Edit profile & avatar</Text>
+        </Pressable>
+        <Text style={styles.hint}>
+          Display name and encrypted avatar are visible to your partner only.
+        </Text>
+
         <Text style={styles.section}>App Lock</Text>
         <View style={styles.row}>
           <Text style={styles.label}>Require unlock</Text>

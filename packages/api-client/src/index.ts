@@ -146,10 +146,83 @@ export class QuepiiClient {
     return this.request<UserPublic>("/v1/me");
   }
 
+  getProfile() {
+    return this.request<UserPublic>("/v1/me/profile");
+  }
+
   updateMe(input: { display_name?: string; username?: string }) {
     return this.request<UserPublic>("/v1/me", {
       method: "PATCH",
       body: JSON.stringify(input),
+    });
+  }
+
+  updateProfile(input: { display_name?: string; username?: string }) {
+    return this.request<UserPublic>("/v1/me/profile", {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    });
+  }
+
+  createAvatarUploadSession(input: {
+    media_type?: string;
+    encrypted_size: number;
+    ciphertext_hash?: string;
+    encryption_version?: number;
+  }) {
+    return this.request<{
+      media_id: string;
+      upload_url: string;
+      upload_mode: string;
+      expires_at: string;
+      max_encrypted_size: number;
+    }>("/v1/me/avatar/upload-session", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async uploadAvatarContent(mediaId: string, ciphertext: Uint8Array) {
+    const token = this.options.getAccessToken
+      ? await this.options.getAccessToken()
+      : null;
+    const headers = new Headers();
+    headers.set("Content-Type", "application/octet-stream");
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const res = await fetch(`${this.options.baseUrl}/v1/me/avatar/${mediaId}/content`, {
+      method: "PUT",
+      headers,
+      body: ciphertext as unknown as BodyInit,
+    });
+    const body = await parseJson(res);
+    if (!res.ok) {
+      throw Object.assign(new Error(body?.error?.message ?? res.statusText), {
+        status: res.status,
+        body,
+      });
+    }
+    return body as { uploaded: boolean; encrypted_size: number; ciphertext_hash: string };
+  }
+
+  completeAvatarUpload(input: {
+    media_id: string;
+    encrypted_size: number;
+    ciphertext_hash: string;
+  }) {
+    return this.request<{
+      media_id: string;
+      status: string;
+      profile_photo: { media_id: string };
+    }>("/v1/me/avatar/complete", {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  clearAvatar() {
+    return this.request<{ profile_photo: null }>("/v1/me/avatar", {
+      method: "DELETE",
+      body: "{}",
     });
   }
 

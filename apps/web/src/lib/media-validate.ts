@@ -6,6 +6,7 @@ export type MediaKind =
   | "document"
   | "file"
   | "voice_note"
+  | "avatar"
   | "snap"
   | "thumbnail";
 
