@@ -1,0 +1,90 @@
+name: Release
+
+# Module 85 — reproducible release evidence. Does NOT auto-deploy to production.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment label (staging|production)
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+      confirm_production:
+        description: Type deploy-production to allow production artifact publish
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  release-evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.26.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Guard production confirmation
+        if: ${{ inputs.environment == 'production' && inputs.confirm_production != 'deploy-production' }}
+        run: |
+          echo "Production release requires confirm_production=deploy-production"
+          exit 1
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: |
+          pnpm --filter @quepii/types build
+          pnpm --filter @quepii/crypto build
+          pnpm --filter @quepii/shared build
+          pnpm --filter @quepii/config build
+          pnpm --filter @quepii/validation build
+          pnpm --filter @quepii/protocol build
+
+      - name: Security gate
+        run: node scripts/ci/security-gate.mjs
+
+      - name: SBOM
+        run: bash scripts/ci/sbom.sh
+
+      - name: Build API image (SHA tag)
+        run: |
+          SHA="${GITHUB_SHA}"
+          docker build -f infrastructure/docker/api.Dockerfile -t "quepii-api:${SHA}" .
+          echo "IMAGE_TAG=quepii-api:${SHA}" >> "$GITHUB_ENV"
+
+      - name: Write release evidence
+        run: |
+          mkdir -p .ci-artifacts
+          cat > .ci-artifacts/release-evidence.json <<EOF
+          {
+            "commit_sha": "${GITHUB_SHA}",
+            "version": "0.1.0",
+            "image_tag": "quepii-api:${GITHUB_SHA}",
+            "environment": "${{ inputs.environment }}",
+            "workflow": "release",
+            "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+            "auto_deploy_production": false,
+            "notes": "Manual deploy via docs/RELEASE_PROCESS.md after staging acceptance"
+          }
+          EOF
+          cat .ci-artifacts/release-evidence.json
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence-${{ github.sha }}
+          path: |
+            .ci-artifacts/
+          if-no-files-found: error

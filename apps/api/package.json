@@ -12,6 +12,7 @@
     "test": "node --import tsx --test src/**/*.test.ts",
     "test:integration": "node --import tsx --test tests/integration/**/*.test.ts",
     "test:security": "node --import tsx --test tests/security/**/*.test.ts",
+    "test:e2e": "node --import tsx --test tests/e2e/**/*.test.ts",
     "db:migrate": "tsx src/infrastructure/migrate.ts",
     "db:seed": "tsx src/infrastructure/seed.ts",
     "clean": "rm -rf dist"

@@ -1,8 +1,8 @@
 # Quepii — Implementation Status
 
 **Updated:** 2026-10-02  
-**Scope focus:** Modules 01–47 (Foundation → Reliability)  
-**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md` + `docs/MODULES_43_47_IMPLEMENTATION_REPORT.md`
+**Scope focus:** Modules 01–87 (Foundation → Monitoring/CI/E2E/Load)  
+**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md` + module reports through `docs/MODULES_83_87_IMPLEMENTATION_REPORT.md`
 
 ## Current architecture
 
@@ -523,6 +523,18 @@ pnpm smoke / smoke:full                  →  SMOKE_OK
 pnpm backup:restore-verify               →  RESTORE_OK (1s local)
 ```
 
+## Modules 83–87 (Monitoring / CI / Release / E2E / Load)
+
+| Module | Area | Status | Evidence | Tests | Remaining |
+| ------ | ---- | ------ | -------- | ----- | --------- |
+| 83 | Production monitoring & alerts | PARTIAL | observability metrics/health/alerts/SLO | redact 5/5; alert-selftest | Live Grafana/OCI paging |
+| 84 | CI security enforcement | PARTIAL | SECURITY_GATE; sast/iac/sbom; Trivy in CI | gate EXCEPTION (time-bound) | Clear CVEs; GH Actions evidence |
+| 85 | Branch protection & release | PARTIAL | CODEOWNERS; release.yml; RELEASE_PROCESS | n/a | Enforce protection in GitHub org |
+| 86 | Automated E2E | PARTIAL | API e2e journeys; Maestro/Playwright scaffold | e2e 4/4 | Device/browser farms |
+| 87 | Backend load testing | PARTIAL | load profiles + k6 smoke | baseline OBSERVED | WS/soak at scale; staging |
+
+See `docs/MODULES_83_87_IMPLEMENTATION_REPORT.md`.
+
 ## Later / blocked
 
 | Feature | Status |
@@ -534,6 +546,7 @@ pnpm backup:restore-verify               →  RESTORE_OK (1s local)
 | Certificate pinning with rotation | Deferred (ops) |
 | Admin WebAuthn / TOTP MFA | IMPLEMENT (flag present, enforcement incomplete) |
 | OCI Terraform / live NSG evidence | BLOCKED / NOT VERIFIED |
+| Live production alerting / branch protection | NOT VERIFIED |
 
 ## Open decisions
 

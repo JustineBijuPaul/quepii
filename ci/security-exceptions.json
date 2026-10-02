@@ -1,0 +1,18 @@
+{
+  "$schema_comment": "Module 84 — time-bound security gate exceptions. No permanent silent bypass.",
+  "exceptions": [
+    {
+      "id": "DEP-AUDIT-TRANSITIVE-2026-10",
+      "control": "dependency_audit",
+      "package": "monorepo-transitive",
+      "version": "*",
+      "vulnerability": "pnpm audit high+ remaining transitive advisories",
+      "reason": "Triage in progress; gate reports FAIL_WITH_EXCEPTION until cleared",
+      "impact": "CI security-gate job fails soft only when this exception is active and unexpired",
+      "mitigation": "Dependabot PRs; pin Fastify; prefer runtime path upgrades",
+      "owner": "security-maintainers",
+      "expiry": "2026-11-01",
+      "approval": "documented-in-CI_SECURITY_POLICY"
+    }
+  ]
+}

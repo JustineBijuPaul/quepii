@@ -1,0 +1,78 @@
+# Module 83 — alert definitions (privacy-safe).
+# Wire to Prometheus Alertmanager / OCI Monitoring / PagerDuty as ops chooses.
+# Never include message bodies or secret values in annotations.
+
+defaults:
+  dedupe_window_minutes: 15
+  cooldown_minutes: 30
+  group_by: [alertname, service, severity]
+  recovery_notification: true
+
+critical:
+  - name: api_unavailable
+    expr: up{job="quepii-api"} == 0 OR probe_success{job="quepii-api-ready"} == 0
+    for: 2m
+    runbook: docs/DISASTER_RECOVERY_RUNBOOK.md
+    summary: API or readiness probe down
+  - name: database_unavailable
+    expr: quepii_health_postgresql != 1
+    for: 2m
+    runbook: docs/DISASTER_RECOVERY_RUNBOOK.md
+  - name: redis_unavailable
+    expr: quepii_health_redis != 1
+    for: 2m
+    runbook: docs/DISASTER_RECOVERY_RUNBOOK.md
+  - name: backup_failure
+    expr: increase(quepii_backup_failures_total[1h]) > 0 OR time() - quepii_backup_last_success_timestamp > 86400
+    for: 0m
+    runbook: docs/MODULE_81_PRODUCTION_BACKUP_SYSTEM.md
+  - name: restore_verification_failure
+    expr: quepii_restore_last_result != 1
+    for: 0m
+    runbook: docs/DISASTER_RECOVERY_RUNBOOK.md
+  - name: secret_retrieval_failure
+    expr: increase(quepii_secret_fetch_failures_total[15m]) > 0
+    for: 0m
+    runbook: docs/MODULE_79_PRODUCTION_SECRET_MANAGEMENT.md
+  - name: deployment_failure
+    expr: quepii_deploy_result{env="production"} == 0
+    for: 0m
+    runbook: docs/RELEASE_PROCESS.md
+  - name: tls_cert_expiry
+    expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 14
+    for: 1h
+    runbook: docs/ADMIN_OPERATIONS.md
+
+high:
+  - name: http_5xx_spike
+    expr: rate(http_request_error_total{class="5xx"}[5m]) > 0.05
+    for: 5m
+  - name: auth_failure_spike
+    expr: rate(auth_login_failures[5m]) > 1
+    for: 5m
+  - name: websocket_failure_spike
+    expr: rate(ws_connection_failures[5m]) > 0.2
+    for: 5m
+  - name: push_failure_spike
+    expr: rate(push_failed[10m]) > 0.1
+    for: 10m
+  - name: queue_backlog
+    expr: push_outbox_depth > 1000
+    for: 10m
+  - name: high_latency
+    expr: histogram_quantile(0.95, http_request_duration_ms) > 2000
+    for: 10m
+  - name: turn_failure_spike
+    expr: rate(turn_failures[10m]) > 0.05
+    for: 10m
+
+medium:
+  - name: increased_retries
+    expr: rate(message_send_failures[15m]) > 0.02
+    for: 15m
+  - name: reconnect_surge
+    expr: rate(ws_connection_attempts[10m]) > 5
+    for: 15m
+  - name: storage_growth
+    expr: delta(object_storage_bytes[24h]) > 5e10
+    for: 1h
