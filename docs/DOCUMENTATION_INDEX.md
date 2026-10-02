@@ -87,6 +87,7 @@
 | [ADMIN_OPERATIONS.md](./ADMIN_OPERATIONS.md) | Module 36 admin |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | Deploy |
 | [OCI_INFRASTRUCTURE.md](./OCI_INFRASTRUCTURE.md) | OCI |
+| [OCI_DEPLOY.md](./OCI_DEPLOY.md) | Deploy to dedicated `quepii` VM |
 | [DISASTER_RECOVERY_RUNBOOK.md](./DISASTER_RECOVERY_RUNBOOK.md) | Backup/restore |
 | [OBSERVABILITY_AUDIT.md](./OBSERVABILITY_AUDIT.md) | Logs/metrics |
 | [BACKGROUND_JOBS.md](./BACKGROUND_JOBS.md) | Worker |

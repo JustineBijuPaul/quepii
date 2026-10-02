@@ -71,8 +71,22 @@ docker build -f infrastructure/docker/web.Dockerfile \
   --build-arg NEXT_PUBLIC_APK_DOWNLOAD_URL="https://${PUBLIC_HOST}/downloads/quepii.apk" \
   -t quepii-web:oci .
 
-echo "==> 3/7 Transfer images to ${HOST}"
-docker save quepii-api:oci quepii-web:oci | gzip -1 | "${SSH[@]}" 'gzip -dc | docker load'
+echo "==> 3/7 Transfer images to ${HOST} (scp + docker load)"
+IMG_DIR="${TMPDIR:-/tmp}/quepii-oci-images"
+mkdir -p "$IMG_DIR"
+docker save quepii-api:oci | gzip -1 > "${IMG_DIR}/quepii-api.tgz"
+docker save quepii-web:oci | gzip -1 > "${IMG_DIR}/quepii-web.tgz"
+SCP_KEEP=(scp -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=120)
+SSH_KEEP=(ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "$USER_NAME@$HOST")
+"${SCP_KEEP[@]}" "${IMG_DIR}/quepii-api.tgz" "${IMG_DIR}/quepii-web.tgz" "${USER_NAME}@${HOST}:~/"
+"${SSH_KEEP[@]}" 'set -e
+  DOCKER=docker
+  if ! docker info >/dev/null 2>&1; then DOCKER="sudo docker"; fi
+  $DOCKER load < ~/quepii-api.tgz
+  $DOCKER load < ~/quepii-web.tgz
+  rm -f ~/quepii-api.tgz ~/quepii-web.tgz
+  $DOCKER images | grep quepii || true
+'
 
 echo "==> 4/7 Sync compose + generate .env if missing"
 "${SSH[@]}" "mkdir -p ${REMOTE_DIR}"
