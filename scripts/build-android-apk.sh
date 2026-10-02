@@ -14,12 +14,15 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
 export NODE_ENV=production
 export CI=1
+export EXPO_PUBLIC_API_URL="${EXPO_PUBLIC_API_URL:-https://quepii.129.225.113.86.nip.io/api}"
 
 echo "==> building shared packages"
 cd "$ROOT"
 pnpm --filter @quepii/types build
 pnpm --filter @quepii/crypto build
+pnpm --filter @quepii/shared build
 pnpm --filter @quepii/api-client build
+echo "EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL"
 
 echo "==> staging standalone mobile project"
 rm -rf "$STAGE"
@@ -42,6 +45,7 @@ pkg = json.loads((stage / "package.json").read_text())
 pkg["name"] = "quepii-mobile"
 pkg["dependencies"]["@quepii/types"] = "file:./vendor/types"
 pkg["dependencies"]["@quepii/crypto"] = "file:./vendor/crypto"
+pkg["dependencies"]["@quepii/shared"] = "file:./vendor/shared"
 pkg["dependencies"]["@quepii/api-client"] = "file:./vendor/api-client"
 pkg["dependencies"]["query-string"] = "9.1.1"
 pkg["dependencies"]["react-native-web"] = "0.19.13"
@@ -49,12 +53,10 @@ pkg["dependencies"]["react-native-web"] = "0.19.13"
 pkg["dependencies"].pop("react-dom", None)
 (stage / "package.json").write_text(json.dumps(pkg, indent=2) + "\n")
 
-for name in ("types", "crypto", "api-client"):
+import shutil
+for name in ("types", "crypto", "shared", "api-client"):
     src = root / "packages" / name
     dst = stage / "vendor" / name
-    dst.mkdir(parents=True, exist_ok=True)
-    # package metadata + built dist + needed src for types
-    import shutil
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst, ignore=shutil.ignore_patterns("node_modules", ".turbo", "**/*.test.ts"))
@@ -69,6 +71,8 @@ for name in ("types", "crypto", "api-client"):
                 deps[k] = "file:../types"
             elif k == "@quepii/crypto":
                 deps[k] = "file:../crypto"
+            elif k == "@quepii/shared":
+                deps[k] = "file:../shared"
             else:
                 deps.pop(k)
     p["dependencies"] = deps
@@ -77,6 +81,7 @@ print("staged", stage)
 PY
 
 cd "$STAGE"
+printf 'EXPO_PUBLIC_API_URL=%s\n' "$EXPO_PUBLIC_API_URL" > .env
 echo "==> npm install (flat)"
 rm -rf node_modules package-lock.json
 npm install --legacy-peer-deps --no-fund --no-audit
