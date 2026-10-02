@@ -14,10 +14,29 @@ export function CallOverlay({ controller, partnerName }: Props) {
   const [state, setState] = useState<CallState>(controller.getState());
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(true);
+  const [seconds, setSeconds] = useState(0);
   const localRef = useRef<HTMLVideoElement>(null);
   const remoteRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => controller.onState(setState), [controller]);
+
+  useEffect(() => {
+    if (state !== "CONNECTED") {
+      setSeconds(0);
+      return;
+    }
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [state]);
+
+  useEffect(() => {
+    // Tab close / refresh must not leave camera/mic active.
+    const onUnload = () => {
+      void controller.end();
+    };
+    window.addEventListener("pagehide", onUnload);
+    return () => window.removeEventListener("pagehide", onUnload);
+  }, [controller]);
 
   useEffect(() => {
     const local = controller.getLocalStream();
@@ -25,6 +44,9 @@ export function CallOverlay({ controller, partnerName }: Props) {
     if (localRef.current) localRef.current.srcObject = local;
     if (remoteRef.current) remoteRef.current.srcObject = remote;
   }, [controller, state]);
+
+  const mm = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const ss = String(seconds % 60).padStart(2, "0");
 
   if (state === "IDLE" || state === "ENDED" || state === "REJECTED" || state === "MISSED" || state === "CANCELLED" || state === "FAILED") {
     if (state === "IDLE") return null;
@@ -100,6 +122,7 @@ export function CallOverlay({ controller, partnerName }: Props) {
       <div style={{ display: "grid", gap: "0.75rem", justifyItems: "center" }}>
         <p aria-live="polite" style={{ color: "#fff", margin: 0 }}>
           {partnerName} · {callStateLabel(state)}
+          {state === "CONNECTED" ? ` · ${mm}:${ss}` : ""}
         </p>
         {state === "INCOMING_RINGING" ? (
           <div style={{ display: "flex", gap: "0.75rem" }}>

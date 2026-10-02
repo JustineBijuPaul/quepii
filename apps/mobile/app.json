@@ -38,7 +38,11 @@
         "INTERNET",
         "VIBRATE",
         "USE_BIOMETRIC",
-        "USE_FINGERPRINT"
+        "USE_FINGERPRINT",
+        "ACCESS_NETWORK_STATE",
+        "BLUETOOTH",
+        "BLUETOOTH_CONNECT",
+        "BLUETOOTH_ADMIN"
       ],
       "allowBackup": false,
       "usesCleartextTraffic": false,

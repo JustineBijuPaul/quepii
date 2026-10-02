@@ -53,6 +53,7 @@ import { AsyncStateBanner } from "../src/components/AsyncStateBanner";
 import { StickerPicker } from "../src/components/StickerPicker";
 import { ReactionBar } from "../src/components/ReactionBar";
 import { SnapViewer } from "../src/components/SnapViewer";
+import { CallOverlay } from "../src/components/CallOverlay";
 import {
   parseReactionPayload,
   parseStickerKey,
@@ -60,6 +61,7 @@ import {
   stickerLabel,
 } from "../src/lib/sticker-assets";
 import { setScreenshotProtection } from "../src/lib/app-lock";
+import { createMobileCallController } from "../src/lib/webrtc-call";
 import { colors } from "../src/theme";
 
 /**
@@ -98,12 +100,18 @@ export default function ChatScreen() {
     nonce: string;
   } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const callRef = useRef(createMobileCallController());
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const recordingRef = useRef<Audio.Recording | null>(null);
   const recordTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const uploadCancel = useRef({ cancelled: false });
+
+  useEffect(() => {
+    const c = callRef.current;
+    return () => c.dispose();
+  }, []);
 
   const refreshFromServer = useCallback(async (convId: string) => {
     setSyncing(true);
@@ -237,6 +245,9 @@ export default function ChatScreen() {
             }
             if (msg.type === "typing") setTyping(msg.payload?.state === "start");
             if (msg.type === "message.new") void refreshFromServer(conversationId!);
+            if (msg.type === "call.signal" && msg.payload) {
+              void callRef.current.handleSignal(msg.payload);
+            }
           } catch {
             /* ignore */
           }
@@ -729,11 +740,28 @@ export default function ChatScreen() {
 
   return (
     <Screen style={styles.safe} edges={["top", "left", "right"]}>
+      <CallOverlay controller={callRef.current} partnerName={partnerName} />
       <Stack.Screen
         options={{
           title: partnerName,
           headerRight: () => (
-            <View style={{ flexDirection: "row", gap: 12, marginRight: 8 }}>
+            <View style={{ flexDirection: "row", gap: 10, marginRight: 8 }}>
+              <Pressable
+                onPress={() => void callRef.current.startOutgoing("audio", partnerDeviceId)}
+                accessibilityRole="button"
+                accessibilityLabel="Start audio call"
+                disabled={!ready}
+              >
+                <Text style={{ color: colors.accent }}>Call</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void callRef.current.startOutgoing("video", partnerDeviceId)}
+                accessibilityRole="button"
+                accessibilityLabel="Start video call"
+                disabled={!ready}
+              >
+                <Text style={{ color: colors.accent }}>Video</Text>
+              </Pressable>
               <Pressable
                 onPress={() => router.push("/settings")}
                 accessibilityRole="button"

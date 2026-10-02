@@ -22,6 +22,10 @@ notifyUserDevices → Redis push:outbox (token + opaque payload)
 
 Without credentials: non-permanent failure → retry; never drop silently forever without DLQ after max attempts.
 
+## Idempotency
+
+`push:dedupe:{event_id}` Redis SET NX (24h) prevents duplicate enqueue for the same type/resource/device.
+
 ## Privacy
 
 Payloads remain type + ids + generic title/body. Message plaintext never included.

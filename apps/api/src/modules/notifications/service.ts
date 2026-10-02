@@ -115,11 +115,30 @@ export async function notifyUserDevices(
     // Skip if device currently has live authenticated socket
     if (hub.isDeviceConnected(recipientUserId, row.device_id)) continue;
 
+    const eventId = createHash("sha256")
+      .update(
+        [
+          payload.type,
+          payload.message_id ?? "",
+          payload.call_id ?? "",
+          row.device_id,
+          payload.conversation_id ?? "",
+        ].join(":"),
+      )
+      .digest("hex")
+      .slice(0, 24);
+
+    // Idempotency: skip if this event was already queued/sent for this device.
+    const dedupeKey = `push:dedupe:${eventId}`;
+    const first = await redis.set(dedupeKey, "1", "EX", 86_400, "NX");
+    if (first !== "OK") continue;
+
     const safePayload = {
       type: payload.type,
       conversation_id: payload.conversation_id,
       message_id: payload.message_id,
       call_id: payload.call_id,
+      event_id: eventId,
       // Never: body, preview text, sender display name in hidden/generic
       title: privacyMode === "hidden" ? undefined : "Quepii",
       body:
@@ -141,6 +160,7 @@ export async function notifyUserDevices(
         token_id: row.id,
         device_id: row.device_id,
         token_fp: fingerprint,
+        event_id: eventId,
         attempts: 0,
         payload: safePayload,
       }),
