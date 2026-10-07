@@ -110,6 +110,17 @@ test("device revoke invalidates refresh and message send", async () => {
     bob.token,
   );
   assert.equal(redeem.res.status, 201, JSON.stringify(redeem.body));
+    const accept = await api(
+      "/v1/connection/accept",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          invitation_id: (invite.body as { invitation_id: string }).invitation_id,
+        }),
+      },
+      alice.token,
+    );
+    assert.equal(accept.res.status, 201, JSON.stringify(accept.body));
 
   // Register a second device for Alice then revoke it
   const keys2 = makeKeys();
@@ -148,7 +159,7 @@ test("device revoke invalidates refresh and message send", async () => {
     {
       method: "POST",
       body: JSON.stringify({
-        conversation_id: redeem.body.conversation_id,
+        conversation_id: accept.body.conversation_id,
         message_id: randomUUID(),
         recipient_device_id: bob.deviceId,
         message_type: "text",
@@ -173,6 +184,17 @@ test("E2EE X3DH send/receive + no plaintext in API/DB path", async () => {
     bob.token,
   );
   assert.equal(redeem.res.status, 201, JSON.stringify(redeem.body));
+    const accept = await api(
+      "/v1/connection/accept",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          invitation_id: (invite.body as { invitation_id: string }).invitation_id,
+        }),
+      },
+      alice.token,
+    );
+    assert.equal(accept.res.status, 201, JSON.stringify(accept.body));
 
   const partnerDevices = await api("/v1/connection/devices", {}, alice.token);
   assert.equal(partnerDevices.res.status, 200, JSON.stringify(partnerDevices.body));
@@ -220,7 +242,7 @@ test("E2EE X3DH send/receive + no plaintext in API/DB path", async () => {
       method: "POST",
       headers: { "Idempotency-Key": messageId },
       body: JSON.stringify({
-        conversation_id: redeem.body.conversation_id,
+        conversation_id: accept.body.conversation_id,
         message_id: messageId,
         recipient_device_id: bob.deviceId,
         message_type: "text",
@@ -237,14 +259,14 @@ test("E2EE X3DH send/receive + no plaintext in API/DB path", async () => {
   // Conversation IDOR
   const carol = await registerAndLogin(`e2ee_c_${suffix}@example.com`);
   const idor = await api(
-    `/v1/conversations/${redeem.body.conversation_id}/messages`,
+    `/v1/conversations/${accept.body.conversation_id}/messages`,
     {},
     carol.token,
   );
   assert.equal(idor.res.status, 403);
 
   const sync = await api(
-    `/v1/conversations/${redeem.body.conversation_id}/messages`,
+    `/v1/conversations/${accept.body.conversation_id}/messages`,
     {},
     bob.token,
   );
@@ -318,12 +340,31 @@ test("invite token is single-use and disconnect clears active partner", async ()
     b.token,
   );
   assert.equal(first.res.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.status, "pending_acceptance");
+  // Same requester re-checking is idempotent; a third party cannot steal the invite.
   const reuse = await api(
     "/v1/connection/redeem",
     { method: "POST", body: JSON.stringify({ token }) },
     b.token,
   );
-  assert.equal(reuse.res.status, 400);
+  assert.equal(reuse.res.status, 201);
+  const c = await registerAndLogin(`conn_c_${suffix}@example.com`);
+  const stolen = await api(
+    "/v1/connection/redeem",
+    { method: "POST", body: JSON.stringify({ token }) },
+    c.token,
+  );
+  assert.equal(stolen.res.status, 400);
+
+  const accept = await api(
+    "/v1/connection/accept",
+    {
+      method: "POST",
+      body: JSON.stringify({ invitation_id: invite.body.invitation_id }),
+    },
+    a.token,
+  );
+  assert.equal(accept.res.status, 201, JSON.stringify(accept.body));
 
   const disc = await api("/v1/connection/disconnect", { method: "POST", body: "{}" }, a.token);
   assert.equal(disc.res.status, 200, JSON.stringify(disc.body));

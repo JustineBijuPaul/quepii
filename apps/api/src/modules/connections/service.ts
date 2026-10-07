@@ -4,7 +4,7 @@ import { env } from "../../config/env.js";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { hashToken } from "../../shared/crypto-util.js";
 import { recordSecurityEvent } from "../security/events.js";
-import { assertNotBlocked, isBlockedEitherWay } from "../blocks/service.js";
+import { isBlockedEitherWay } from "../blocks/service.js";
 
 async function getPublicUser(userId: string) {
   const result = await pool.query(
@@ -23,6 +23,11 @@ async function getPublicUser(userId: string) {
   };
 }
 
+function inviteUrl(token: string) {
+  const base = env.APP_URL.replace(/\/$/, "");
+  return `${base}/connect?token=${encodeURIComponent(token)}`;
+}
+
 export async function getActiveConnection(userId: string) {
   const result = await pool.query(
     `SELECT c.*, conv.id AS conversation_id
@@ -33,26 +38,72 @@ export async function getActiveConnection(userId: string) {
     [userId],
   );
   const row = result.rows[0];
-  if (!row) return { connection: null };
+  if (row) {
+    const partnerId = row.user_a_id === userId ? row.user_b_id : row.user_a_id;
+    const partner = await getPublicUser(partnerId);
+    if (partner) {
+      return {
+        id: row.id,
+        status: row.status,
+        partner,
+        conversation_id: row.conversation_id,
+        created_at: row.created_at.toISOString(),
+      };
+    }
+  }
 
-  const partnerId = row.user_a_id === userId ? row.user_b_id : row.user_a_id;
-  const partner = await getPublicUser(partnerId);
-  if (!partner) return { connection: null };
+  // No active partner — surface invite / pending-request state for onboarding UI.
+  const outbound = await pool.query(
+    `SELECT id, status, expires_at, redeemed_by_user_id, created_at
+     FROM connection_invitations
+     WHERE creator_user_id = $1 AND status IN ('active', 'pending_acceptance')
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [userId],
+  );
+  const outboundRow = outbound.rows[0] ?? null;
+  let requester = null;
+  if (outboundRow?.status === "pending_acceptance" && outboundRow.redeemed_by_user_id) {
+    requester = await getPublicUser(outboundRow.redeemed_by_user_id);
+  }
+
+  const inbound = await pool.query(
+    `SELECT id, status, expires_at, creator_user_id, created_at
+     FROM connection_invitations
+     WHERE redeemed_by_user_id = $1 AND status = 'pending_acceptance'
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [userId],
+  );
+  const inboundRow = inbound.rows[0] ?? null;
+  const creator = inboundRow ? await getPublicUser(inboundRow.creator_user_id) : null;
 
   return {
-    id: row.id,
-    status: row.status,
-    partner,
-    conversation_id: row.conversation_id,
-    created_at: row.created_at.toISOString(),
+    connection: null,
+    outbound_invite: outboundRow
+      ? {
+          invitation_id: outboundRow.id,
+          status: outboundRow.status as "active" | "pending_acceptance",
+          expires_at: outboundRow.expires_at.toISOString(),
+          requester,
+        }
+      : null,
+    my_request: inboundRow
+      ? {
+          invitation_id: inboundRow.id,
+          status: "pending_acceptance" as const,
+          expires_at: inboundRow.expires_at.toISOString(),
+          creator,
+        }
+      : null,
   };
 }
 
-/** Revoke all active invites for the creator (explicit cancel). */
+/** Revoke all active/pending invites for the creator (explicit cancel). */
 export async function cancelActiveInvitations(userId: string) {
   const result = await pool.query(
     `UPDATE connection_invitations SET status = 'revoked'
-     WHERE creator_user_id = $1 AND status = 'active'
+     WHERE creator_user_id = $1 AND status IN ('active', 'pending_acceptance')
      RETURNING id`,
     [userId],
   );
@@ -78,7 +129,21 @@ export async function createInvitation(userId: string) {
     );
   }
 
-  // Revoke previous active invites for this user
+  // Keep a pending request — creator must decide before creating a new invite.
+  const pending = await pool.query(
+    `SELECT id FROM connection_invitations
+     WHERE creator_user_id = $1 AND status = 'pending_acceptance'
+     LIMIT 1`,
+    [userId],
+  );
+  if (pending.rowCount) {
+    throw new AppError(
+      ErrorCodes.CONFLICT,
+      "You have a pending connection request. Approve or reject it first.",
+      409,
+    );
+  }
+
   await pool.query(
     `UPDATE connection_invitations SET status = 'revoked'
      WHERE creator_user_id = $1 AND status = 'active'`,
@@ -99,25 +164,36 @@ export async function createInvitation(userId: string) {
   return {
     invitation_id: invitationId,
     token,
+    invite_url: inviteUrl(token),
     expires_at: expiresAt.toISOString(),
   };
 }
 
 /**
- * Partner acceptance is transactional.
- * INV: user can have 0 or 1 active partners — never 2+.
- * Enforced via SELECT FOR UPDATE + connection_members unique partial index.
+ * Partner requests to join via invite token.
+ * Does NOT create the connection — creator must approve.
  */
 export async function redeemInvitation(redeemerUserId: string, token: string) {
   const tokenHash = hashToken(token);
 
-  return withTransaction(async (client) => {
+  const pending = await withTransaction(async (client) => {
     const inviteResult = await client.query(
       `SELECT * FROM connection_invitations WHERE token_hash = $1 FOR UPDATE`,
       [tokenHash],
     );
     const invite = inviteResult.rows[0];
-    if (!invite || invite.status !== "active" || invite.expires_at < new Date()) {
+    if (!invite || invite.expires_at < new Date()) {
+      throw new AppError(ErrorCodes.INVITE_INVALID, "Invitation is invalid or expired.", 400);
+    }
+    if (invite.status === "pending_acceptance" && invite.redeemed_by_user_id === redeemerUserId) {
+      return {
+        invitationId: invite.id as string,
+        creatorId: invite.creator_user_id as string,
+        expiresAt: invite.expires_at as Date,
+        alreadyPending: true,
+      };
+    }
+    if (invite.status !== "active") {
       throw new AppError(ErrorCodes.INVITE_INVALID, "Invitation is invalid or expired.", 400);
     }
     if (invite.creator_user_id === redeemerUserId) {
@@ -127,8 +203,92 @@ export async function redeemInvitation(redeemerUserId: string, token: string) {
       throw new AppError(ErrorCodes.BLOCKED, "Action not permitted.", 403);
     }
 
-    // Lock both users in deterministic order to avoid deadlocks
     const [first, second] = canonicalUserPair(invite.creator_user_id, redeemerUserId);
+    const users = await client.query(
+      `SELECT id, active_connection_id, status FROM users
+       WHERE id IN ($1, $2) FOR UPDATE`,
+      [first, second],
+    );
+    if (users.rowCount !== 2) {
+      throw new AppError(ErrorCodes.RESOURCE_NOT_FOUND, "User not found.", 404);
+    }
+    for (const u of users.rows) {
+      if (u.status !== "active") {
+        throw new AppError(ErrorCodes.FORBIDDEN, "Account is not active.", 403);
+      }
+      if (u.active_connection_id) {
+        throw new AppError(
+          ErrorCodes.ALREADY_CONNECTED,
+          "One or both users already have an active partner connection.",
+          409,
+        );
+      }
+    }
+
+    await client.query(
+      `UPDATE connection_invitations
+       SET status = 'pending_acceptance', redeemed_by_user_id = $2, redeemed_at = now()
+       WHERE id = $1`,
+      [invite.id, redeemerUserId],
+    );
+
+    return {
+      invitationId: invite.id as string,
+      creatorId: invite.creator_user_id as string,
+      expiresAt: invite.expires_at as Date,
+      alreadyPending: false,
+    };
+  });
+
+  await recordSecurityEvent(redeemerUserId, null, "connection.request_submitted", {
+    invitation_id: pending.invitationId,
+  });
+  await recordSecurityEvent(pending.creatorId, null, "connection.request_received", {
+    invitation_id: pending.invitationId,
+  });
+
+  const creator = await getPublicUser(pending.creatorId);
+  return {
+    status: "pending_acceptance" as const,
+    invitation_id: pending.invitationId,
+    expires_at: pending.expiresAt.toISOString(),
+    creator: creator!,
+    message: pending.alreadyPending
+      ? "Connection request already sent. Waiting for your partner to approve."
+      : "Connection request sent. Waiting for your partner to approve.",
+  };
+}
+
+/**
+ * Creator approves a pending request → creates the one-partner connection.
+ */
+export async function approveInvitation(creatorUserId: string, invitationId: string) {
+  const created = await withTransaction(async (client) => {
+    const inviteResult = await client.query(
+      `SELECT * FROM connection_invitations WHERE id = $1 FOR UPDATE`,
+      [invitationId],
+    );
+    const invite = inviteResult.rows[0];
+    if (
+      !invite ||
+      invite.creator_user_id !== creatorUserId ||
+      invite.status !== "pending_acceptance" ||
+      !invite.redeemed_by_user_id ||
+      invite.expires_at < new Date()
+    ) {
+      throw new AppError(
+        ErrorCodes.INVITE_INVALID,
+        "No pending connection request to approve.",
+        400,
+      );
+    }
+
+    const redeemerUserId = invite.redeemed_by_user_id as string;
+    if (await isBlockedEitherWay(creatorUserId, redeemerUserId)) {
+      throw new AppError(ErrorCodes.BLOCKED, "Action not permitted.", 403);
+    }
+
+    const [first, second] = canonicalUserPair(creatorUserId, redeemerUserId);
     const users = await client.query(
       `SELECT id, active_connection_id, status FROM users
        WHERE id IN ($1, $2) FOR UPDATE`,
@@ -152,7 +312,7 @@ export async function redeemInvitation(redeemerUserId: string, token: string) {
 
     const connectionId = newId();
     const conversationId = newId();
-    const [userA, userB] = canonicalUserPair(invite.creator_user_id, redeemerUserId);
+    const [userA, userB] = canonicalUserPair(creatorUserId, redeemerUserId);
 
     await client.query(
       `INSERT INTO connections (id, user_a_id, user_b_id, status)
@@ -175,33 +335,57 @@ export async function redeemInvitation(redeemerUserId: string, token: string) {
     );
     await client.query(
       `UPDATE connection_invitations
-       SET status = 'redeemed', redeemed_at = now(), redeemed_by_user_id = $2
+       SET status = 'redeemed'
        WHERE id = $1`,
-      [invite.id, redeemerUserId],
+      [invite.id],
     );
 
     return {
       connectionId,
       conversationId,
-      partnerId: invite.creator_user_id,
+      partnerId: redeemerUserId,
       createdAt: new Date(),
     };
-  }).then(async (created) => {
-    await recordSecurityEvent(redeemerUserId, null, "connection.created", {
-      connection_id: created.connectionId,
-    });
-    await recordSecurityEvent(created.partnerId, null, "connection.created", {
-      connection_id: created.connectionId,
-    });
-    const partner = await getPublicUser(created.partnerId);
-    return {
-      id: created.connectionId,
-      status: "connected" as const,
-      partner: partner!,
-      conversation_id: created.conversationId,
-      created_at: created.createdAt.toISOString(),
-    };
   });
+
+  await recordSecurityEvent(creatorUserId, null, "connection.created", {
+    connection_id: created.connectionId,
+  });
+  await recordSecurityEvent(created.partnerId, null, "connection.created", {
+    connection_id: created.connectionId,
+  });
+  const partner = await getPublicUser(created.partnerId);
+  return {
+    id: created.connectionId,
+    status: "connected" as const,
+    partner: partner!,
+    conversation_id: created.conversationId,
+    created_at: created.createdAt.toISOString(),
+  };
+}
+
+/** Creator rejects a pending partner request. */
+export async function rejectInvitation(creatorUserId: string, invitationId: string) {
+  const result = await pool.query(
+    `UPDATE connection_invitations
+     SET status = 'revoked'
+     WHERE id = $1 AND creator_user_id = $2 AND status = 'pending_acceptance'
+     RETURNING id, redeemed_by_user_id`,
+    [invitationId, creatorUserId],
+  );
+  if (!result.rowCount) {
+    throw new AppError(ErrorCodes.INVITE_INVALID, "No pending connection request to reject.", 400);
+  }
+  const row = result.rows[0];
+  await recordSecurityEvent(creatorUserId, null, "connection.request_rejected", {
+    invitation_id: row.id,
+  });
+  if (row.redeemed_by_user_id) {
+    await recordSecurityEvent(row.redeemed_by_user_id, null, "connection.request_rejected", {
+      invitation_id: row.id,
+    });
+  }
+  return { rejected: true };
 }
 
 /**

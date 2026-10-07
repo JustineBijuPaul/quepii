@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -32,12 +32,40 @@ type ConnState =
   | "loading"
   | "NO_PARTNER"
   | "INVITE_CREATED"
+  | "PENDING_APPROVAL"
+  | "WAITING_ON_PARTNER"
   | "CONNECTED"
   | "ACCEPTING"
   | "ERROR";
 
+type PublicUser = {
+  id: string;
+  display_name?: string | null;
+  username?: string | null;
+};
+
+function labelOf(u: PublicUser | null | undefined) {
+  return u?.display_name?.trim() || u?.username || "Partner";
+}
+
+function extractToken(raw: string) {
+  let token = raw.trim();
+  try {
+    const parsed = JSON.parse(token) as { token?: string };
+    if (parsed?.token) return parsed.token;
+  } catch {
+    /* plain */
+  }
+  try {
+    const url = new URL(token);
+    return url.searchParams.get("token") || token;
+  } catch {
+    return token;
+  }
+}
+
 /**
- * Module 49 — Couple connection: invite link/QR, redeem, deep-link token, one-partner invariant.
+ * Invite link → partner requests → creator approves.
  */
 export default function ConnectScreen() {
   const router = useRouter();
@@ -45,10 +73,17 @@ export default function ConnectScreen() {
   const [state, setState] = useState<ConnState>("loading");
   const [partnerName, setPartnerName] = useState<string | null>(null);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteUrlValue, setInviteUrlValue] = useState<string | null>(null);
+  const [invitationId, setInvitationId] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [redeemToken, setRedeemToken] = useState("");
+  const [requester, setRequester] = useState<PublicUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const autoInviteTried = useRef(false);
+
+  const inviteUrl = (token: string) =>
+    `https://quepii.app/connect?token=${encodeURIComponent(token)}`;
 
   const refresh = useCallback(async () => {
     if (!(await getAccessToken())) {
@@ -58,12 +93,42 @@ export default function ConnectScreen() {
     try {
       const c = await api.getConnection();
       if ("id" in c && c.id) {
-        setPartnerName(c.partner.display_name ?? c.partner.username ?? "Partner");
+        setPartnerName(labelOf(c.partner));
         setState("CONNECTED");
         await setPendingInviteToken(null);
-      } else {
-        setState("NO_PARTNER");
+        return;
       }
+      const pending = c as {
+        outbound_invite?: {
+          invitation_id: string;
+          status: "active" | "pending_acceptance";
+          expires_at: string;
+          requester: PublicUser | null;
+        } | null;
+        my_request?: {
+          invitation_id: string;
+          status: "pending_acceptance";
+          expires_at: string;
+          creator: PublicUser | null;
+        } | null;
+      };
+      const outbound = pending.outbound_invite;
+      const mine = pending.my_request;
+      if (outbound?.status === "pending_acceptance") {
+        setInvitationId(outbound.invitation_id);
+        setRequester(outbound.requester);
+        setExpiresAt(outbound.expires_at);
+        setState("PENDING_APPROVAL");
+        return;
+      }
+      if (mine?.status === "pending_acceptance") {
+        setInvitationId(mine.invitation_id);
+        setPartnerName(labelOf(mine.creator));
+        setExpiresAt(mine.expires_at);
+        setState("WAITING_ON_PARTNER");
+        return;
+      }
+      setState("NO_PARTNER");
     } catch (err) {
       setError(userFacingMessage(err, "Couldn't load connection status."));
       setState("ERROR");
@@ -82,12 +147,47 @@ export default function ConnectScreen() {
     }
   }, [params.token]);
 
+  // Auto-create invite for easier onboarding when not redeeming a link.
+  useEffect(() => {
+    if (state !== "NO_PARTNER" || redeemToken.trim() || autoInviteTried.current) return;
+    autoInviteTried.current = true;
+    let cancelled = false;
+    (async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const invite = await api.createInvite();
+        if (cancelled) return;
+        setInvitationId(invite.invitation_id);
+        setInviteToken(invite.token);
+        setInviteUrlValue(invite.invite_url || inviteUrl(invite.token));
+        setExpiresAt(invite.expires_at);
+        setState("INVITE_CREATED");
+      } catch (err) {
+        if (!cancelled) setError(userFacingMessage(err, "Couldn't create an invite."));
+      } finally {
+        if (!cancelled) setBusy(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [state, redeemToken]);
+
+  useEffect(() => {
+    if (state !== "PENDING_APPROVAL" && state !== "WAITING_ON_PARTNER") return;
+    const id = setInterval(() => void refresh(), 4000);
+    return () => clearInterval(id);
+  }, [state, refresh]);
+
   async function createInvite() {
     setBusy(true);
     setError(null);
     try {
       const invite = await api.createInvite();
+      setInvitationId(invite.invitation_id);
       setInviteToken(invite.token);
+      setInviteUrlValue(invite.invite_url || inviteUrl(invite.token));
       setExpiresAt(invite.expires_at);
       setState("INVITE_CREATED");
     } catch (err) {
@@ -97,21 +197,19 @@ export default function ConnectScreen() {
     }
   }
 
-  function inviteUrl(token: string) {
-    return `https://quepii.app/connect?token=${encodeURIComponent(token)}`;
-  }
-
   async function shareInvite() {
-    if (!inviteToken) return;
+    const url = inviteUrlValue || (inviteToken ? inviteUrl(inviteToken) : null);
+    if (!url) return;
     await Share.share({
-      message: `Join me on Quepii: ${inviteUrl(inviteToken)}`,
-      url: inviteUrl(inviteToken),
+      message: `Join me on Quepii: ${url}`,
+      url,
     });
   }
 
   async function copyInvite() {
-    if (!inviteToken) return;
-    await Clipboard.setStringAsync(inviteUrl(inviteToken));
+    const url = inviteUrlValue || (inviteToken ? inviteUrl(inviteToken) : null);
+    if (!url) return;
+    await Clipboard.setStringAsync(url);
   }
 
   async function redeem() {
@@ -120,26 +218,53 @@ export default function ConnectScreen() {
     setState("ACCEPTING");
     setError(null);
     try {
-      let token = redeemToken.trim();
-      try {
-        const parsed = JSON.parse(token) as { token?: string };
-        if (parsed?.token) token = parsed.token;
-      } catch {
-        /* plain token */
-      }
+      const token = extractToken(redeemToken);
       if (!token) {
         setError("Paste an invite token or open a Quepii connection link.");
         setState("NO_PARTNER");
         return;
       }
-      const connection = await api.redeemInvite(token);
+      const pending = await api.redeemInvite(token);
       await setPendingInviteToken(null);
-      setPartnerName(connection.partner.display_name ?? "Partner");
+      setInvitationId(pending.invitation_id);
+      setPartnerName(labelOf(pending.creator));
+      setExpiresAt(pending.expires_at);
+      setState("WAITING_ON_PARTNER");
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't send connection request."));
+      setState("NO_PARTNER");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function approve() {
+    if (!invitationId || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const connection = await api.acceptInvite(invitationId);
+      setPartnerName(labelOf(connection.partner));
       setState("CONNECTED");
       router.replace("/chat");
     } catch (err) {
-      setError(userFacingMessage(err, "Couldn't accept that invite."));
+      setError(userFacingMessage(err, "Couldn't approve the request."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reject() {
+    if (!invitationId || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.rejectInvite(invitationId);
+      setRequester(null);
+      setInvitationId(null);
       setState("NO_PARTNER");
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't reject the request."));
     } finally {
       setBusy(false);
     }
@@ -165,10 +290,9 @@ export default function ConnectScreen() {
     <Screen style={styles.safe}>
       <Stack.Screen options={{ title: "Connect partner" }} />
       <ScrollView contentContainerStyle={styles.pad} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>One partner. Private forever.</Text>
+        <Text style={styles.title}>Invite your partner</Text>
         <Text style={styles.lead}>
-          Quepii allows exactly one active partner. Share a short-lived invite, or accept one you
-          received.
+          Share your link. When they request to join, you approve — then you can chat privately.
         </Text>
 
         {state === "CONNECTED" && partnerName ? (
@@ -187,6 +311,33 @@ export default function ConnectScreen() {
           </View>
         ) : null}
 
+        {state === "PENDING_APPROVAL" ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Connection request</Text>
+            <Text style={styles.ink}>
+              <Text style={styles.strong}>{labelOf(requester)}</Text> wants to connect with you.
+            </Text>
+            <Pressable style={styles.cta} onPress={() => void approve()} disabled={busy}>
+              <Text style={styles.ctaText}>{busy ? "Working…" : "Accept connection"}</Text>
+            </Pressable>
+            <Pressable style={styles.ghost} onPress={() => void reject()} disabled={busy}>
+              <Text style={[styles.ghostText, { color: colors.danger }]}>Reject</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {state === "WAITING_ON_PARTNER" ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Waiting for approval</Text>
+            <Text style={styles.ink}>
+              Request sent to <Text style={styles.strong}>{partnerName ?? "your partner"}</Text>.
+            </Text>
+            <Pressable style={styles.ghost} onPress={() => void refresh()}>
+              <Text style={styles.ghostText}>Refresh status</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {error ? (
           <AsyncStateBanner
             state="failed"
@@ -196,21 +347,22 @@ export default function ConnectScreen() {
           />
         ) : null}
 
-        {state !== "CONNECTED" ? (
+        {state === "INVITE_CREATED" || state === "NO_PARTNER" || state === "ERROR" ? (
           <>
-            <Pressable
-              style={styles.cta}
-              onPress={createInvite}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Generate invite"
-            >
-              {busy && state !== "ACCEPTING" ? (
-                <ActivityIndicator color={colors.accentInk} />
-              ) : (
-                <Text style={styles.ctaText}>Generate invite link / QR</Text>
-              )}
-            </Pressable>
+            {state !== "INVITE_CREATED" ? (
+              <Pressable
+                style={styles.cta}
+                onPress={createInvite}
+                disabled={busy}
+                accessibilityRole="button"
+              >
+                {busy ? (
+                  <ActivityIndicator color={colors.accentInk} />
+                ) : (
+                  <Text style={styles.ctaText}>Create invite link</Text>
+                )}
+              </Pressable>
+            ) : null}
 
             {inviteToken ? (
               <View style={styles.card}>
@@ -226,7 +378,7 @@ export default function ConnectScreen() {
                   />
                 </View>
                 <Text style={styles.token} selectable>
-                  {inviteUrl(inviteToken)}
+                  {inviteUrlValue || inviteUrl(inviteToken)}
                 </Text>
                 {expiresAt ? (
                   <Text style={styles.muted}>Expires {new Date(expiresAt).toLocaleString()}</Text>
@@ -255,14 +407,13 @@ export default function ConnectScreen() {
             <Pressable
               style={styles.ghost}
               onPress={redeem}
-              disabled={busy}
+              disabled={busy || !redeemToken.trim()}
               accessibilityRole="button"
-              accessibilityState={{ busy: state === "ACCEPTING" }}
             >
-              {state === "ACCEPTING" ? (
+              {busy ? (
                 <ActivityIndicator color={colors.accent} />
               ) : (
-                <Text style={styles.ghostText}>Accept invite</Text>
+                <Text style={styles.ghostText}>Request to connect</Text>
               )}
             </Pressable>
           </>

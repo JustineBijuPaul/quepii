@@ -64,7 +64,7 @@ test("concurrent partner acceptance: only one connection succeeds", async () => 
   // Spec: redeem from inviter. So A creates invite1, B and C both try to redeem same token concurrently
   // OR A creates invite, B redeems, simultaneously C tries another invite from A.
 
-  // Parallel redeem of the SAME token — only one may succeed
+  // Parallel redeem of the SAME token — only one pending request may succeed
   const token = inviteB.body.token as string;
   const [r1, r2] = await Promise.all([
     api("/v1/connection/redeem", { method: "POST", body: JSON.stringify({ token }) }, b.token),
@@ -75,6 +75,19 @@ test("concurrent partner acceptance: only one connection succeeds", async () => 
   const failures = [r1, r2].filter((r) => r.res.status !== 201);
   assert.equal(successes.length, 1, JSON.stringify({ r1: r1.body, r2: r2.body }));
   assert.equal(failures.length, 1);
+  assert.equal(successes[0].body.status, "pending_acceptance");
+
+  const accept = await api(
+    "/v1/connection/accept",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        invitation_id: inviteB.body.invitation_id,
+      }),
+    },
+    a.token,
+  );
+  assert.equal(accept.res.status, 201, JSON.stringify(accept.body));
 
   const connA = await api("/v1/connection", {}, a.token);
   assert.ok(connA.body.id);

@@ -88,7 +88,18 @@ async function connectPair(aliceToken: string, bobToken: string) {
     bobToken,
   );
   assert.equal(redeem.res.status, 201, JSON.stringify(redeem.body));
-  return redeem.body.conversation_id as string;
+  const accept = await api(
+    "/v1/connection/accept",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        invitation_id: (invite.body as { invitation_id: string }).invitation_id,
+      }),
+    },
+    aliceToken,
+  );
+  assert.equal(accept.res.status, 201, JSON.stringify(accept.body));
+  return accept.body.conversation_id as string;
 }
 
 async function uploadEncrypted(token: string, kind: string, plaintext: string) {

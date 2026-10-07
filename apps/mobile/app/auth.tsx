@@ -92,8 +92,8 @@ export default function AuthScreen() {
     }
 
     if (mode === "reset") {
-      if (password.length < 12) {
-        setError("Password must be at least 12 characters.");
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters.");
         return;
       }
       if (password !== confirm) {
@@ -126,11 +126,11 @@ export default function AuthScreen() {
       setError("Enter a valid email address.");
       return;
     }
-    if (password.length < 12) {
-      setError("Password must be at least 12 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
       return;
     }
-    if (mode === "register" && password !== confirm) {
+    if (mode === "register" && confirm && password !== confirm) {
       setError("Passwords do not match.");
       return;
     }
@@ -234,7 +234,7 @@ export default function AuthScreen() {
           {(mode === "login" || mode === "register" || mode === "reset") && (
             <TextInput
               style={styles.input}
-              placeholder={mode === "reset" ? "New password (12+)" : "Password (12+ characters)"}
+              placeholder={mode === "reset" ? "New password (8+)" : "Password (8+ characters)"}
               placeholderTextColor={colors.muted}
               secureTextEntry
               value={password}
@@ -243,7 +243,7 @@ export default function AuthScreen() {
               autoComplete={mode === "login" ? "password" : "password-new"}
             />
           )}
-          {(mode === "register" || mode === "reset") && (
+          {mode === "reset" && (
             <TextInput
               style={styles.input}
               placeholder="Confirm password"
@@ -254,6 +254,9 @@ export default function AuthScreen() {
               accessibilityLabel="Confirm password"
             />
           )}
+          {mode === "register" ? (
+            <Text style={styles.lead}>After signup you’ll get an invite link for your partner.</Text>
+          ) : null}
           {info ? (
             <View>
               <Text style={styles.info}>{info}</Text>

@@ -4,7 +4,8 @@ export const emailSchema = z.string().email().max(320);
 
 export const registerSchema = z.object({
   email: emailSchema,
-  password: z.string().min(12).max(128),
+  /** Min 8 for easier onboarding; clients still encourage longer passwords. */
+  password: z.string().min(8).max(128),
   display_name: z.string().min(1).max(80).optional(),
 });
 
@@ -84,6 +85,11 @@ export const updateMeSchema = z.object({
 
 export const redeemInviteSchema = z.object({
   token: z.string().min(16).max(256),
+});
+
+/** Creator approves or rejects a pending partner request. */
+export const decideInviteSchema = z.object({
+  invitation_id: z.string().uuid(),
 });
 
 export const sendMessageSchema = z.object({

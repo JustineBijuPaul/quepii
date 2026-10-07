@@ -119,7 +119,27 @@ test(
       bob.token,
     );
     assert.equal(redeemed.res.status, 201, JSON.stringify(redeemed.body));
-    assert.equal(redeemed.body.partner.id, alice.userId);
+    assert.equal(redeemed.body.status, "pending_acceptance");
+    assert.equal(redeemed.body.creator.id, alice.userId);
+
+    // Cannot create another invite while a request is pending
+    const inviteWhilePending = await api(
+      "/v1/connection/invite",
+      { method: "POST", body: "{}" },
+      alice.token,
+    );
+    assert.equal(inviteWhilePending.res.status, 409);
+
+    const accepted = await api(
+      "/v1/connection/accept",
+      {
+        method: "POST",
+        body: JSON.stringify({ invitation_id: invite.body.invitation_id }),
+      },
+      alice.token,
+    );
+    assert.equal(accepted.res.status, 201, JSON.stringify(accepted.body));
+    assert.equal(accepted.body.partner.id, bob.userId);
 
     // Concurrent/second partner must fail for Alice
     const invite2 = await api(
@@ -136,9 +156,6 @@ test(
       bob.token,
     );
     assert.equal(bobInvite.res.status, 409);
-
-    // Carol trying to redeem a fresh invite from Alice should also fail (Alice connected)
-    // Create invite from Carol and have... already covered.
 
     const connection = await api("/v1/connection", {}, alice.token);
     assert.ok(connection.body.conversation_id);

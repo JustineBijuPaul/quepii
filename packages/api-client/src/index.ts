@@ -79,7 +79,8 @@ export class QuepiiClient {
   }
 
   register(input: { email: string; password: string; display_name?: string }) {
-    return this.request<{ user: UserPublic; session: SessionTokens }>("/v1/auth/register", {
+    // API returns user only; clients must login afterward to obtain a session.
+    return this.request<{ user: UserPublic }>("/v1/auth/register", {
       method: "POST",
       body: JSON.stringify(input),
     });
@@ -238,7 +239,24 @@ export class QuepiiClient {
   }
 
   getConnection() {
-    return this.request<ConnectionPublic | { connection: null }>("/v1/connection");
+    return this.request<
+      | ConnectionPublic
+      | {
+          connection: null;
+          outbound_invite?: {
+            invitation_id: string;
+            status: "active" | "pending_acceptance";
+            expires_at: string;
+            requester: UserPublic | null;
+          } | null;
+          my_request?: {
+            invitation_id: string;
+            status: "pending_acceptance";
+            expires_at: string;
+            creator: UserPublic | null;
+          } | null;
+        }
+    >("/v1/connection");
   }
 
   listPartnerDevices() {
@@ -250,10 +268,12 @@ export class QuepiiClient {
   }
 
   createInvite() {
-    return this.request<{ invitation_id: string; token: string; expires_at: string }>(
-      "/v1/connection/invite",
-      { method: "POST", body: "{}" },
-    );
+    return this.request<{
+      invitation_id: string;
+      token: string;
+      invite_url: string;
+      expires_at: string;
+    }>("/v1/connection/invite", { method: "POST", body: "{}" });
   }
 
   cancelInvite() {
@@ -263,17 +283,33 @@ export class QuepiiClient {
     });
   }
 
+  /** Partner requests to join — waits for creator approval. */
   redeemInvite(token: string) {
-    return this.request<ConnectionPublic>("/v1/connection/redeem", {
+    return this.request<{
+      status: "pending_acceptance";
+      invitation_id: string;
+      expires_at: string;
+      creator: UserPublic;
+      message: string;
+    }>("/v1/connection/redeem", {
       method: "POST",
       body: JSON.stringify({ token }),
     });
   }
 
-  acceptInvite(token: string) {
+  /** Creator approves a pending connection request. */
+  acceptInvite(invitationId: string) {
     return this.request<ConnectionPublic>("/v1/connection/accept", {
       method: "POST",
-      body: JSON.stringify({ token }),
+      body: JSON.stringify({ invitation_id: invitationId }),
+    });
+  }
+
+  /** Creator rejects a pending connection request. */
+  rejectInvite(invitationId: string) {
+    return this.request<{ rejected: boolean }>("/v1/connection/reject", {
+      method: "POST",
+      body: JSON.stringify({ invitation_id: invitationId }),
     });
   }
 

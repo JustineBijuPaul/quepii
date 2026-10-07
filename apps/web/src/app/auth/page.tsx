@@ -85,6 +85,8 @@ export default function AuthPage() {
       const next = queryParam("next");
       if (pending) {
         router.replace(`/connect?token=${encodeURIComponent(pending)}`);
+      } else if (mode === "register") {
+        router.replace("/connect");
       } else {
         router.replace(safePostAuthPath(next));
       }
@@ -148,20 +150,25 @@ export default function AuthPage() {
           <TextField
             label="Password"
             type="password"
-            placeholder="At least 12 characters"
+            placeholder="At least 8 characters"
             required
-            minLength={12}
+            minLength={8}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === "register" ? "new-password" : "current-password"}
           />
+          {mode === "register" ? (
+            <p style={{ color: "var(--qp-ink-muted)", margin: 0, fontSize: "0.9rem" }}>
+              After signup you’ll get an invite link to connect your partner.
+            </p>
+          ) : null}
           {error ? (
             <p role="alert" style={{ color: "var(--qp-danger)", margin: 0 }}>
               {error}
             </p>
           ) : null}
           <Button type="submit" disabled={loading} aria-disabled={loading}>
-            {loading ? "Working…" : mode === "register" ? "Create account" : "Sign in"}
+            {loading ? "Working…" : mode === "register" ? "Create account & get invite" : "Sign in"}
           </Button>
         </form>
         <button

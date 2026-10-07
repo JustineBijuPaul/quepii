@@ -130,12 +130,18 @@ async function main() {
   console.log("invite token present:", Boolean(token), Object.keys(invite));
 
   if (token) {
-    await req("/v1/connection/accept", {
+    const pending = await req("/v1/connection/redeem", {
       method: "POST",
       token: bob.access,
       body: { token },
     });
-    console.log("connection accepted");
+    console.log("request pending", pending.status, pending.invitation_id);
+    const accepted = await req("/v1/connection/accept", {
+      method: "POST",
+      token: alice.access,
+      body: { invitation_id: pending.invitation_id || invite.invitation_id },
+    });
+    console.log("connection accepted", accepted.id);
   }
 
   const connection = await req("/v1/connection", { token: alice.access });
