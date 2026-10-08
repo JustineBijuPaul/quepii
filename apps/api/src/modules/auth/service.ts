@@ -10,6 +10,7 @@ import type {
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { redis } from "../../infrastructure/redis.js";
 import { env } from "../../config/env.js";
+import { sessionIdleExpired } from "./session-policy.js";
 import { sendEmail } from "../../infrastructure/email.js";
 import {
   decodeKeyMaterial,
@@ -315,7 +316,15 @@ export async function refreshSession(refreshToken: string) {
     throw new AppError(ErrorCodes.FORBIDDEN, "Account is not active.", 403);
   }
 
-  // Refresh token rotation + reuse detection
+  const lastUsed = session.last_used_at ? new Date(session.last_used_at) : null;
+  if (sessionIdleExpired(lastUsed, new Date(), env.SESSION_IDLE_TTL_SECONDS)) {
+    await pool.query(`UPDATE sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL`, [
+      session.id,
+    ]);
+    throw new AppError(ErrorCodes.UNAUTHORIZED, "Session is invalid or expired.", 401);
+  }
+
+  // Refresh token rotation + reuse detection. expires_at is not extended.
   const newRefresh = generateRefreshToken();
   const newHash = hashToken(newRefresh);
   const rotated = await pool.query(

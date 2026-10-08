@@ -10,6 +10,8 @@ export interface QuepiiClientOptions {
    * failed request can be retried once. Do not call onUnauthorized from here.
    */
   refreshAccessToken?: () => Promise<boolean>;
+  /** Include cookies (web refresh cookie). Mobile leaves this unset. */
+  credentials?: RequestCredentials;
 }
 
 export interface PartnerDevicePublic {
@@ -51,7 +53,11 @@ export class QuepiiClient {
     const headers = new Headers(init.headers);
     headers.set("Content-Type", "application/json");
     if (token) headers.set("Authorization", `Bearer ${token}`);
-    const res = await fetch(`${this.options.baseUrl}${path}`, { ...init, headers });
+    const res = await fetch(`${this.options.baseUrl}${path}`, {
+      ...init,
+      headers,
+      credentials: init.credentials ?? this.options.credentials,
+    });
     const body = await parseJson(res);
 
     if (res.status === 401 && !retried && this.options.refreshAccessToken) {
@@ -93,10 +99,10 @@ export class QuepiiClient {
     );
   }
 
-  refresh(refresh_token: string) {
+  refresh(refresh_token?: string) {
     return this.request<SessionTokens>("/v1/auth/refresh", {
       method: "POST",
-      body: JSON.stringify({ refresh_token }),
+      body: JSON.stringify(refresh_token ? { refresh_token } : {}),
     });
   }
 

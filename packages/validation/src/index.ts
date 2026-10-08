@@ -44,7 +44,7 @@ export const loginSchema = z.object({
 });
 
 export const refreshSchema = z.object({
-  refresh_token: z.string().min(20),
+  refresh_token: z.string().min(20).optional(),
 });
 
 export const registerDeviceSchema = z.object({

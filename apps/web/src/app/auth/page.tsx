@@ -12,7 +12,7 @@ import {
   takePendingInvite,
 } from "@/lib/auth-state";
 import { bootstrapWebSession, captureInviteFromLocation } from "@/lib/bootstrap";
-import { bindDeviceId, loadOrCreateDeviceKeys } from "@/lib/keystore";
+import { bindDeviceId, loadOrCreateDeviceKeys, wipeDeviceKeys } from "@/lib/keystore";
 import { setSession } from "@/lib/session";
 import { userFacingMessage } from "@/lib/user-facing-error";
 import { SessionEnded } from "@/components/SessionEnded";
@@ -82,29 +82,42 @@ export default function AuthPage() {
       }
       const keys = await loadOrCreateDeviceKeys();
       let result;
-      try {
-        result = await api.login({
+      const loginWith = async (payload: typeof keys.publicDevicePayload) =>
+        api.login({
           email,
           password,
           device: {
             platform: "web",
             device_name: "Quepii Web",
-            ...keys.publicDevicePayload,
+            ...payload,
           },
         });
+      try {
+        result = await loginWith(keys.publicDevicePayload);
       } catch (err) {
-        if (alreadyExists) {
+        const { status, code } = errorCode(err);
+        const message = err instanceof Error ? err.message : "";
+        const replacedDevice =
+          code === "DEVICE_REVOKED" || message.includes("another account");
+        if (replacedDevice) {
+          await wipeDeviceKeys();
+          const fresh = await loadOrCreateDeviceKeys();
+          result = await loginWith(fresh.publicDevicePayload);
+        } else if (alreadyExists) {
           setMode("login");
           setAuthState("ERROR");
           setError(
             "This email already has an account, and that password didn't match. Sign in, or use Forgot password.",
           );
           return;
+        } else if (status) {
+          throw err;
+        } else {
+          throw err;
         }
-        throw err;
       }
       await bindDeviceId(result.device.id);
-      setSession(result.session.access_token, result.session.refresh_token);
+      setSession(result.session.access_token);
       setAuthState("AUTHENTICATED");
 
       const pending = takePendingInvite();

@@ -690,7 +690,11 @@ export default function ChatScreen() {
       );
     }
     if (m.decrypt_error) {
-      return <Text style={styles.danger}>Unable to decrypt securely</Text>;
+      return (
+        <Text style={styles.danger}>
+          This message can't be opened. A new message starts a fresh secure session.
+        </Text>
+      );
     }
     if (!m.plaintext) {
       return <Text style={styles.muted}>Encrypted message…</Text>;

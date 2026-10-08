@@ -221,22 +221,22 @@ export default function ChatPage() {
   }, [router]);
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token || !ready || !conversationId) return;
+    if (!ready || !conversationId) return;
     const base = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/^http/, "ws");
     let closed = false;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
 
     function connect() {
-      if (closed) return;
+      const liveToken = getAccessToken();
+      if (!liveToken || closed) return;
       setWsLabel(attempt > 0 ? "Reconnecting…" : "Connecting…");
-      const ws = new WebSocket(`${base}/v1/ws`, ["quepii", `bearer.${token}`]);
+      const ws = new WebSocket(`${base}/v1/ws`, ["quepii", `bearer.${liveToken}`]);
       wsRef.current = ws;
       ws.onopen = () => {
         attempt = 0;
         setWsLabel("Connected");
-        ws.send(JSON.stringify({ type: "auth", payload: { access_token: token } }));
+        ws.send(JSON.stringify({ type: "auth", payload: { access_token: getAccessToken() } }));
         void refreshFromServer(conversationId!).then(() => runOutboxFlush());
       };
       ws.onmessage = (ev) => {
@@ -280,12 +280,22 @@ export default function ChatPage() {
     }
 
     connect();
+    const onRefreshed = () => {
+      const ws = wsRef.current;
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        ws.close();
+        return;
+      }
+      connect();
+    };
+    window.addEventListener("quepii-auth-refreshed", onRefreshed);
     const ping = setInterval(() => {
       const ws = wsRef.current;
       if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "ping" }));
     }, 25_000);
     return () => {
       closed = true;
+      window.removeEventListener("quepii-auth-refreshed", onRefreshed);
       if (retryTimer) clearTimeout(retryTimer);
       if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
       clearInterval(ping);
@@ -750,7 +760,7 @@ export default function ChatPage() {
                       </div>
                     ) : m.decrypt_error ? (
                       <div style={{ color: "var(--qp-danger)" }} role="alert">
-                        Unable to decrypt securely
+                        This message can't be opened. A new message starts a fresh secure session.
                       </div>
                     ) : m.delivery === "queued" ||
                       m.delivery === "sending" ||

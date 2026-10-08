@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
-import { getAccessToken, clearLocalClientState } from "@/lib/session";
+import { getAccessToken, notifyLogout } from "@/lib/session";
 import {
   loadLockConfig,
   saveLockConfig,
@@ -328,8 +328,9 @@ export default function SettingsPage() {
         {status ? <p style={{ color: "var(--qp-accent)" }}>{status}</p> : null}
         <div style={{ marginTop: "1rem" }}>
           <p style={{ color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
-            Session tokens stay in this browser tab&apos;s session storage. Device keys and encrypted
-            outbox live in IndexedDB. See Devices to revoke other sessions.
+            Session stays on this browser. Closing the tab does not sign you out. Access
+            tokens expire quickly and renew on their own. Sign out ends this login and keeps this
+            browser paired. Revoke the device under Devices to remove its keys.
           </p>
           <Button variant="ghost" onClick={() => router.push("/devices")}>
             Manage devices
@@ -345,9 +346,9 @@ export default function SettingsPage() {
               try {
                 await api.logout();
               } catch {
-                /* still wipe local */
+                /* still clear the local login */
               }
-              await clearLocalClientState();
+              notifyLogout();
               router.push("/auth");
             }}
           >

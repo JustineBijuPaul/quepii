@@ -2,14 +2,14 @@
  * Module 60 — Web session bootstrap after cold load.
  */
 
-import { api, bareApi } from "./api";
+import { api, refreshWebSession } from "./api";
 import {
   PENDING_INVITE_KEY,
   safePostAuthPath,
   setAuthState,
   takePendingInvite,
 } from "./auth-state";
-import { getAccessToken, getRefreshToken, setSession } from "./session";
+import { getAccessToken, getRefreshToken } from "./session";
 
 export type BootRoute = "/auth" | "/connect" | "/chat" | string;
 
@@ -21,18 +21,15 @@ export async function bootstrapWebSession(nextHint?: string | null): Promise<{
   try {
     let token = getAccessToken();
     if (!token) {
-      const refresh = getRefreshToken();
-      if (!refresh) {
-        setAuthState("UNAUTHENTICATED");
-        return { route: "/auth", authenticated: false };
-      }
       setAuthState("RESTORING_SESSION");
-      try {
-        const tokens = await bareApi().refresh(refresh);
-        setSession(tokens.access_token, tokens.refresh_token ?? refresh);
-        token = tokens.access_token;
-      } catch {
-        setAuthState("SESSION_EXPIRED");
+      const restored = await refreshWebSession();
+      token = getAccessToken();
+      if (!restored || !token) {
+        if (!getRefreshToken()) {
+          setAuthState("UNAUTHENTICATED");
+        } else {
+          setAuthState("SESSION_EXPIRED");
+        }
         return { route: "/auth", authenticated: false };
       }
     }

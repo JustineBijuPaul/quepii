@@ -389,9 +389,8 @@ export class X3DHSessionProtocol implements MessagingProtocol {
       session.sendChainKey = nextChain;
       session.sendCounter = counter + 1;
       session.state = "ACTIVE";
-      if (isPreKey) {
-        session.pendingOpkId = undefined;
-      }
+      // Keep the one-time prekey id on every prekey message until the peer
+      // replies. Clearing it made later messages derive a different secret.
       await this.store.saveSession(remoteDeviceId, serializeSession(session));
       return { ciphertext, protocolHeader: header };
     });
@@ -404,16 +403,23 @@ export class X3DHSessionProtocol implements MessagingProtocol {
   ): Promise<Uint8Array> {
     return this.withLock(remoteDeviceId, async () => {
       const header = decodeHeader(protocolHeader);
-      let loaded = await this.store.loadSession(remoteDeviceId);
+      const loaded = await this.store.loadSession(remoteDeviceId);
       let session: SessionRecord;
 
-      if (!loaded) {
-        if (!header.isPreKey) {
-          throw new Error("SESSION_INVALID: missing session for non-prekey message");
+      try {
+        if (!loaded) {
+          if (!header.isPreKey) {
+            throw new Error("SESSION_INVALID: missing session for non-prekey message");
+          }
+          session = await this.establishFromPreKeyMessage(remoteDeviceId, header);
+        } else {
+          session = deserializeSession(loaded);
         }
-        session = await this.establishFromPreKeyMessage(remoteDeviceId, header);
-      } else {
-        session = deserializeSession(loaded);
+      } catch (err) {
+        if (loaded && deserializeSession(loaded).recvCounter === 0) {
+          await this.store.deleteSession(remoteDeviceId);
+        }
+        throw err;
       }
 
       if (BLOCKED_STATES.has(session.state) && session.state !== "NO_SESSION" && session.state !== "NONE") {
@@ -445,29 +451,32 @@ export class X3DHSessionProtocol implements MessagingProtocol {
         );
       } catch (err) {
         const message = err instanceof Error ? err.message : "";
-        // A locally started session uses a different handshake than the peer's
-        // prekey message. Replace it once, from the peer's header, and retry.
-        const replace =
-          header.isPreKey &&
-          (header.hasOpk || Boolean(session.localEphemeralPublic)) &&
-          message.includes("authentication/decryption failed");
-        if (!replace) throw err;
-        const previous = loaded ? new Uint8Array(loaded) : null;
-        const replaced = await this.establishFromPreKeyMessage(remoteDeviceId, header);
-        const again = this.stepChain(replaced.recvChainKey, replaced.recvCounter, header.counter);
-        try {
-          return await this.openMessage(
-            remoteDeviceId,
-            replaced,
-            header,
-            ciphertext,
-            again.chain,
-            again.messageKey,
-          );
-        } catch (err2) {
-          if (previous) await this.store.saveSession(remoteDeviceId, previous);
-          throw err2;
+        const unconfirmed = session.recvCounter === 0;
+        const authFail = message.includes("authentication/decryption failed");
+        // A session that has never opened a message is not evidence the
+        // handshake matches. A prekey header can replace it once.
+        if (header.isPreKey && unconfirmed && authFail) {
+          try {
+            const replaced = await this.establishFromPreKeyMessage(remoteDeviceId, header);
+            const again = this.stepChain(replaced.recvChainKey, replaced.recvCounter, header.counter);
+            return await this.openMessage(
+              remoteDeviceId,
+              replaced,
+              header,
+              ciphertext,
+              again.chain,
+              again.messageKey,
+            );
+          } catch {
+            await this.store.deleteSession(remoteDeviceId);
+            throw err;
+          }
         }
+        // Do not keep sending on a chain the peer has never confirmed.
+        if (unconfirmed && authFail) {
+          await this.store.deleteSession(remoteDeviceId);
+        }
+        throw err;
       }
     });
   }
@@ -506,6 +515,8 @@ export class X3DHSessionProtocol implements MessagingProtocol {
     session.usedRecvCounters = [...session.usedRecvCounters, header.counter].slice(-512);
     session.state = "ACTIVE";
     session.localEphemeralPublic = undefined;
+    session.pendingOpkId = undefined;
+    session.pendingSpkId = undefined;
     await this.store.saveSession(remoteDeviceId, serializeSession(session));
     if (header.hasOpk && header.opkId > 0) {
       await this.deviceStore.consumeOneTimePreKey(header.opkId);
@@ -554,7 +565,7 @@ export class X3DHSessionProtocol implements MessagingProtocol {
       remoteIdentityPublic: header.identityPublic,
       remoteIdentityAlgorithm,
     };
-    await this.store.saveSession(remoteDeviceId, serializeSession(record));
+    // Persist only after the ciphertext authenticates (openMessage).
     return record;
   }
 

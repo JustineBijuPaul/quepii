@@ -245,7 +245,6 @@ test("X3DH rejects key substitution on signed prekey", async () => {
     /signed prekey signature invalid/,
   );
 
-  // Substituting public key but keeping bob's signature must fail
   await assert.rejects(
     () =>
       alice.processPreKeyBundle({
@@ -259,4 +258,95 @@ test("X3DH rejects key substitution on signed prekey", async () => {
       }),
     /signed prekey signature invalid/,
   );
+});
+
+test("prekey flight keeps the one-time key id until the peer replies", async () => {
+  const aliceId = generateIdentityKeyPair();
+  const bobId = generateIdentityKeyPair();
+  const bobSpk = generateSignedPreKey(bobId.privateKey, 1);
+  const bobOtps = generateOneTimePreKeys(1, 5);
+  const aliceDeviceId = "55555555-5555-5555-5555-555555555555";
+  const bobDeviceId = "66666666-6666-6666-6666-666666666666";
+  const alice = new X3DHSessionProtocol(
+    new MemorySessionStore(),
+    makeDeviceStore(aliceId, {
+      signedPreKey: generateSignedPreKey(aliceId.privateKey, 1),
+      oneTimePreKeys: new Map(),
+    }),
+  );
+  const bob = new X3DHSessionProtocol(
+    new MemorySessionStore(),
+    makeDeviceStore(bobId, {
+      signedPreKey: bobSpk,
+      oneTimePreKeys: new Map(bobOtps.map((o) => [o.keyId, o])),
+    }),
+  );
+  await alice.processPreKeyBundle({
+    deviceId: bobDeviceId,
+    identityKey: bobId.publicKey,
+    signedPreKey: {
+      keyId: bobSpk.keyId,
+      publicKey: bobSpk.publicKey,
+      signature: bobSpk.signature,
+    },
+    oneTimePreKey: { keyId: bobOtps[0]!.keyId, publicKey: bobOtps[0]!.publicKey },
+  });
+  const first = await alice.encrypt(bobDeviceId, new TextEncoder().encode("one"));
+  const second = await alice.encrypt(bobDeviceId, new TextEncoder().encode("two"));
+  assert.equal(first.protocolHeader[1]! & 2, 2);
+  assert.equal(second.protocolHeader[1]! & 2, 2);
+  assert.equal(
+    new TextDecoder().decode(await bob.decrypt(aliceDeviceId, first.ciphertext, first.protocolHeader)),
+    "one",
+  );
+  assert.equal(
+    new TextDecoder().decode(await bob.decrypt(aliceDeviceId, second.ciphertext, second.protocolHeader)),
+    "two",
+  );
+  const reply = await bob.encrypt(aliceDeviceId, new TextEncoder().encode("back"));
+  assert.equal(reply.protocolHeader[1]! & 1, 0);
+  assert.equal(
+    new TextDecoder().decode(await alice.decrypt(bobDeviceId, reply.ciphertext, reply.protocolHeader)),
+    "back",
+  );
+});
+
+test("a failed decrypt does not leave a usable session", async () => {
+  const aliceId = generateIdentityKeyPair();
+  const bobId = generateIdentityKeyPair();
+  const bobSpk = generateSignedPreKey(bobId.privateKey, 1);
+  const bobOtps = generateOneTimePreKeys(1, 4);
+  const aliceDeviceId = "77777777-7777-7777-7777-777777777777";
+  const bobDeviceId = "88888888-8888-8888-8888-888888888888";
+  const bobStore = new MemorySessionStore();
+  const alice = new X3DHSessionProtocol(
+    new MemorySessionStore(),
+    makeDeviceStore(aliceId, {
+      signedPreKey: generateSignedPreKey(aliceId.privateKey, 1),
+      oneTimePreKeys: new Map(),
+    }),
+  );
+  const bob = new X3DHSessionProtocol(
+    bobStore,
+    makeDeviceStore(bobId, {
+      signedPreKey: bobSpk,
+      oneTimePreKeys: new Map(),
+    }),
+  );
+  await alice.processPreKeyBundle({
+    deviceId: bobDeviceId,
+    identityKey: bobId.publicKey,
+    signedPreKey: {
+      keyId: bobSpk.keyId,
+      publicKey: bobSpk.publicKey,
+      signature: bobSpk.signature,
+    },
+    oneTimePreKey: { keyId: bobOtps[0]!.keyId, publicKey: bobOtps[0]!.publicKey },
+  });
+  const sealed = await alice.encrypt(bobDeviceId, new TextEncoder().encode("lost"));
+  await assert.rejects(
+    () => bob.decrypt(aliceDeviceId, sealed.ciphertext, sealed.protocolHeader),
+    /one-time prekey unavailable/,
+  );
+  assert.equal(await bob.getSessionState(aliceDeviceId), "NO_SESSION");
 });

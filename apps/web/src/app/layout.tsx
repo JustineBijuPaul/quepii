@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "@quepii/ui/styles.css";
+import { SessionKeepAlive } from "@/components/SessionKeepAlive";
 
 export const metadata: Metadata = {
   title: "Quepii",
@@ -22,6 +23,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to main content
         </a>
         {children}
+        <SessionKeepAlive />
       </body>
     </html>
   );

@@ -13,6 +13,8 @@ const envSchema = z.object({
   JWT_AUDIENCE: z.string().default("quepii-api"),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(900),
   REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(2_592_000),
+  /** No refresh within this window ends the session even if the absolute expiry remains. */
+  SESSION_IDLE_TTL_SECONDS: z.coerce.number().int().positive().default(1_209_600),
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().min(1),
   S3_BUCKET: z.string().min(1),

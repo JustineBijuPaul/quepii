@@ -12,6 +12,7 @@ import {
 import { requireAuth } from "../../middleware/auth.js";
 import { sendError } from "../../shared/errors.js";
 import { env } from "../../config/env.js";
+import { readRefreshCookie, setRefreshCookie } from "./cookies.js";
 import {
   changePassword,
   confirmEmailVerification,
@@ -52,6 +53,9 @@ export async function authRoutes(app: FastifyInstance) {
         ip: request.ip,
         userAgent: request.headers["user-agent"],
       });
+      if (result.session?.refresh_token) {
+        setRefreshCookie(reply, request, result.session.refresh_token, env.REFRESH_TOKEN_TTL_SECONDS);
+      }
       return reply.send(result);
     } catch (err) {
       return sendError(reply, request, err);
@@ -60,8 +64,24 @@ export async function authRoutes(app: FastifyInstance) {
 
   app.post("/v1/auth/refresh", authRateLimit, async (request, reply) => {
     try {
-      const body = refreshSchema.parse(request.body);
-      const result = await refreshSession(body.refresh_token);
+      const body = refreshSchema.parse(request.body ?? {});
+      const cookieToken = readRefreshCookie(request);
+      const refreshToken = body.refresh_token ?? cookieToken;
+      if (!refreshToken) {
+        return reply.status(401).send({
+          error: { code: "UNAUTHORIZED", message: "Session is invalid or expired." },
+        });
+      }
+      if (!body.refresh_token && cookieToken) {
+        const origin = request.headers.origin;
+        if (typeof origin === "string" && origin !== new URL(env.APP_URL).origin) {
+          return reply.status(401).send({
+            error: { code: "UNAUTHORIZED", message: "Session is invalid or expired." },
+          });
+        }
+      }
+      const result = await refreshSession(refreshToken);
+      setRefreshCookie(reply, request, result.refresh_token, env.REFRESH_TOKEN_TTL_SECONDS);
       return reply.send(result);
     } catch (err) {
       return sendError(reply, request, err);
@@ -71,6 +91,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.post("/v1/auth/logout", { preHandler: requireAuth }, async (request, reply) => {
     try {
       await logoutSession(request.auth!.sessionId);
+      setRefreshCookie(reply, request, null, 0);
       return reply.send({ ok: true });
     } catch (err) {
       return sendError(reply, request, err);
@@ -80,6 +101,7 @@ export async function authRoutes(app: FastifyInstance) {
   app.post("/v1/auth/logout-all", { preHandler: requireAuth }, async (request, reply) => {
     try {
       await logoutAllSessions(request.auth!.userId);
+      setRefreshCookie(reply, request, null, 0);
       return reply.send({ ok: true });
     } catch (err) {
       return sendError(reply, request, err);

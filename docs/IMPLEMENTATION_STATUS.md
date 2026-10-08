@@ -2,7 +2,7 @@
 
 **Updated:** 2026-10-08
 
-Messaging delivery ticks, own-message decrypt, and chat scroll were corrected on this date. See `docs/MESSAGING_IMPLEMENTATION_REPORT.md`. End-to-end encryption remains X3DH plus a symmetric chain, not a full Double Ratchet. iOS is not a shipping target.  
+Web sign-in now keeps a short-lived access token and an HttpOnly refresh cookie (30-day absolute lifetime, 14-day idle cutoff). Closing the browser does not end the device or its encryption keys. See `docs/WEB_LONG_SESSION_IMPLEMENTATION_REPORT.md`.  
 **Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
 **Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
 
