@@ -6,7 +6,9 @@ Web sign-in now keeps a short-lived access token and an HttpOnly refresh cookie 
 
 Voice notes encrypt on the device before upload (AES-256-GCM media key inside the session envelope). Stopping a recording queues that ciphertext on the existing message outbox and shows the note immediately. iOS, live cross-device playback, and crash recovery are not verified. See `docs/VOICE_NOTES_IMPLEMENTATION_REPORT.md`.
 
-Photos are previewed locally, resized in the browser, stripped of JPEG EXIF, encrypted, and queued on that same outbox. A live photo between phone and web was not sent in this session. See `docs/PHOTO_MESSAGING_IMPLEMENTATION_REPORT.md`.  
+Photos are previewed locally, resized in the browser, stripped of JPEG EXIF, encrypted, and queued on that same outbox. A live photo between phone and web was not sent in this session. See `docs/PHOTO_MESSAGING_IMPLEMENTATION_REPORT.md`.
+
+Videos preview locally, then the whole file is encrypted and queued on that outbox. There is no local transcode, trim, or resumable upload. See `docs/VIDEO_IMPLEMENTATION_REPORT.md`.  
 **Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
 **Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
 

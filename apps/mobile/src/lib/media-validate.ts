@@ -10,6 +10,8 @@ export type MediaKind =
 const MAX_BYTES = 25 * 1024 * 1024;
 export const VOICE_MAX_BYTES = 10 * 1024 * 1024;
 export const VOICE_MAX_SECONDS = 180;
+export const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
+export const VIDEO_MAX_SECONDS = 600;
 
 const ALLOWED_MIME: Record<string, MediaKind> = {
   "image/jpeg": "image",
@@ -17,6 +19,7 @@ const ALLOWED_MIME: Record<string, MediaKind> = {
   "image/webp": "image",
   "image/gif": "image",
   "video/mp4": "video",
+  "video/webm": "video",
   "video/quicktime": "video",
   "application/pdf": "document",
   "audio/mp4": "voice_note",
@@ -51,15 +54,27 @@ function looksLikeAudio(bytes: Uint8Array, mediaType: string): boolean {
   return ebml || id3 || mp3 || ftyp;
 }
 
+function looksLikeVideo(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 12) return false;
+  const ebml = bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  const ftyp = bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70;
+  return ebml || ftyp;
+}
+
 export function validateMediaBytes(
   bytes: Uint8Array,
   mime?: string | null,
 ): { ok: true; kind: MediaKind; mediaType: string } | { ok: false; reason: string } {
   if (bytes.byteLength === 0) return { ok: false, reason: "empty" };
-  if (bytes.byteLength > MAX_BYTES) return { ok: false, reason: "too_large" };
   const mediaType = (mime || "application/octet-stream").split(";")[0]!.trim().toLowerCase();
   const kind = ALLOWED_MIME[mediaType];
   if (!kind) return { ok: false, reason: "unsupported" };
+  if (kind === "video") {
+    if (bytes.byteLength > VIDEO_MAX_BYTES) return { ok: false, reason: "video_too_large" };
+    if (!looksLikeVideo(bytes)) return { ok: false, reason: "magic_mismatch" };
+    return { ok: true, kind, mediaType };
+  }
+  if (bytes.byteLength > MAX_BYTES) return { ok: false, reason: "too_large" };
   if (kind === "voice_note") {
     if (bytes.byteLength > VOICE_MAX_BYTES) return { ok: false, reason: "too_large" };
     if (!looksLikeAudio(bytes, mediaType)) return { ok: false, reason: "magic_mismatch" };
@@ -83,8 +98,12 @@ export function mediaValidationMessage(reason: string): string {
       return "That file is empty.";
     case "too_large":
       return "That file is too large (max 25 MB).";
+    case "video_too_large":
+      return "That video is too large (max 100 MB).";
+    case "video_too_long":
+      return "Videos can be up to 10 minutes.";
     case "magic_mismatch":
-      return "That file doesn't look like a supported image or voice note.";
+      return "That file doesn't look like a supported image, video, or voice note.";
     case "too_long":
       return "Voice notes can be up to 3 minutes.";
     case "unsupported":

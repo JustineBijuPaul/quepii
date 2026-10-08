@@ -18,6 +18,19 @@ test("rejects mime/magic mismatch", () => {
   assert.equal(validateMediaBytes(bytes, "image/jpeg").ok, false);
 });
 
+test("accepts an mp4 video container", () => {
+  const bytes = new Uint8Array(16);
+  bytes.set([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70], 0);
+  const r = validateMediaBytes(bytes, "video/mp4");
+  assert.equal(r.ok, true);
+  if (r.ok) assert.equal(r.kind, "video");
+});
+
+test("rejects a video mime that is not a container", () => {
+  const r = validateMediaBytes(new Uint8Array(16), "video/mp4");
+  assert.equal(r.ok, false);
+});
+
 test("accepts voice note mime", () => {
   const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
   const r = validateMediaBytes(bytes, "audio/webm");

@@ -8,7 +8,7 @@ import { api } from "./api";
 import { encodeBytes, getMessagingProtocol } from "./keystore";
 import { uploadEncryptedMedia } from "./media";
 import { saveMessagePlaintext } from "./message-plaintext";
-import { replaceOutbox, type QueuedEnvelope } from "./offline-queue";
+import { getCipherBlob, deleteCipherBlob, replaceOutbox, type QueuedEnvelope } from "./offline-queue";
 
 export async function prepareQueuedVoice(env: QueuedEnvelope): Promise<QueuedEnvelope> {
   const pending = env.pending_media;
@@ -16,9 +16,13 @@ export async function prepareQueuedVoice(env: QueuedEnvelope): Promise<QueuedEnv
 
   let mediaId = pending.media_id;
   if (!mediaId) {
+    const ciphertext = pending.blob_id
+      ? await getCipherBlob(pending.blob_id)
+      : decodePublicKey(pending.ciphertext_b64);
+    if (!ciphertext || ciphertext.byteLength === 0) throw new Error("NETWORK");
     const uploaded = await uploadEncryptedMedia(
       {
-        ciphertext: decodePublicKey(pending.ciphertext_b64),
+        ciphertext,
         mediaKey: decodePublicKey(pending.media_key),
         nonce: decodePublicKey(pending.nonce),
         ciphertextHash: decodePublicKey(pending.ciphertext_hash),
@@ -28,9 +32,10 @@ export async function prepareQueuedVoice(env: QueuedEnvelope): Promise<QueuedEnv
       pending.duration_seconds,
     );
     mediaId = uploaded.mediaId;
+    if (pending.blob_id) await deleteCipherBlob(pending.blob_id).catch(() => undefined);
     await replaceOutbox({
       ...env,
-      pending_media: { ...pending, media_id: mediaId },
+      pending_media: { ...pending, media_id: mediaId, ciphertext_b64: "" },
     });
   }
 

@@ -14,7 +14,7 @@ export type OutboxStatus =
   | "FAILED";
 
 export type PendingVoiceFile = {
-  kind: "voice_note" | "image" | "snap";
+  kind: "voice_note" | "image" | "snap" | "video";
   file_path: string;
   media_key: string;
   nonce: string;

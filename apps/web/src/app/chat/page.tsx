@@ -16,8 +16,9 @@ import { MediaViewer } from "@/components/MediaViewer";
 import { VoiceRecorder } from "@/components/VoiceRecorder";
 import { parseVoiceNote, VoiceNotePlayer } from "@/components/VoiceNotePlayer";
 import { CallOverlay } from "@/components/CallOverlay";
-import { enqueueEncrypted, requeueFailed, listOutbox } from "@/lib/offline-queue";
-import { mediaValidationMessage, validateMediaBytes, VOICE_MAX_SECONDS } from "@/lib/media-validate";
+import { enqueueEncrypted, listOutbox, putCipherBlob, requeueFailed } from "@/lib/offline-queue";
+import { mediaValidationMessage, validateMediaBytes, VIDEO_MAX_BYTES, VIDEO_MAX_SECONDS, VOICE_MAX_SECONDS } from "@/lib/media-validate";
+import { localVideoUrl, rememberLocalVideo } from "@/lib/video-preview";
 import { localPhotoUrl, preparePhotoFile, rememberLocalPhoto } from "@/lib/photo";
 import { ensureOutboxLifecycle, onOutboxFlush, runOutboxFlush } from "@/lib/outbox-controller";
 import {
@@ -66,6 +67,7 @@ export default function ChatPage() {
   const [dragOver, setDragOver] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [photoDraft, setPhotoDraft] = useState<{ file: File; url: string; asSnap: boolean } | null>(null);
+  const [videoDraft, setVideoDraft] = useState<{ file: File; url: string; duration: number } | null>(null);
   const [viewer, setViewer] = useState<{
     mediaId: string;
     mediaKey: string;
@@ -533,6 +535,19 @@ export default function ChatPage() {
 
   function stageFile(file: File | null, asSnap = false) {
     if (!file) return;
+    if (!asSnap && file.type.startsWith("video/")) {
+      if (file.size > VIDEO_MAX_BYTES) {
+        setError(mediaValidationMessage("video_too_large"));
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      setVideoDraft((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return { file, url, duration: 0 };
+      });
+      setError(null);
+      return;
+    }
     const image = file.type.startsWith("image/") || asSnap;
     if (image) {
       const url = URL.createObjectURL(file);
@@ -544,6 +559,74 @@ export default function ChatPage() {
       return;
     }
     void onPickFile(file, asSnap);
+  }
+
+  async function sendVideoDraft() {
+    if (!videoDraft || !conversationId || !partnerDeviceId) return;
+    const draft = videoDraft;
+    if (draft.duration > VIDEO_MAX_SECONDS) {
+      setError(mediaValidationMessage("video_too_long"));
+      return;
+    }
+    setError(null);
+    try {
+      const bytes = new Uint8Array(await draft.file.arrayBuffer());
+      const mime = (draft.file.type || "video/mp4").split(";")[0] || "video/mp4";
+      const validated = validateMediaBytes(bytes, mime);
+      if (!validated.ok) throw new Error(mediaValidationMessage(validated.reason));
+      const sealed = encryptMedia(bytes);
+      const messageId = crypto.randomUUID();
+      await putCipherBlob(messageId, sealed.ciphertext);
+      const duration = Math.max(1, Math.round(draft.duration || 1));
+      const preview = JSON.stringify({ mime: validated.mediaType, duration_seconds: duration });
+      rememberLocalVideo(messageId, draft.url);
+      setVideoDraft(null);
+      await saveMessagePlaintext(messageId, preview).catch(() => undefined);
+      await enqueueEncrypted({
+        id: messageId,
+        conversation_id: conversationId,
+        recipient_device_id: partnerDeviceId,
+        message_type: "media",
+        ciphertext: "",
+        protocol_version: 1,
+        pending_media: {
+          kind: "video",
+          ciphertext_b64: "",
+          blob_id: messageId,
+          media_key: encodePublicKey(sealed.mediaKey),
+          nonce: encodePublicKey(sealed.nonce),
+          ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+          mime: validated.mediaType,
+          duration_seconds: duration,
+        },
+      });
+      stickToBottomRef.current = true;
+      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+      setMessages((prev) => [
+        {
+          message_id: messageId,
+          ciphertext: "",
+          created_at: new Date().toISOString(),
+          plaintext: preview,
+          message_type: "media",
+          delivery: offline ? "queued" : "sending",
+        },
+        ...prev,
+      ]);
+      void runOutboxFlush().then(async () => {
+        const still = await listOutbox();
+        const row = still.find((x) => x.id === messageId);
+        let delivery: UiDelivery = "sent";
+        if (row) {
+          if (row.status === "FAILED") delivery = "failed";
+          else if (row.status === "RETRY_WAIT" || row.status === "SENDING") delivery = "retrying";
+          else delivery = "queued";
+        }
+        setMessages((prev) => prev.map((m) => (m.message_id === messageId ? { ...m, delivery } : m)));
+      });
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't send video."));
+    }
   }
 
   async function sendPhotoDraft() {
@@ -860,6 +943,16 @@ export default function ChatPage() {
                       <time dateTime={m.created_at}>{m.created_at}</time>
                       {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
                     </div>
+                    {localVideoUrl(m.message_id) ? (
+                      <video
+                        src={localVideoUrl(m.message_id)!}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        style={{ maxWidth: 240, maxHeight: 240, borderRadius: 8, display: "block" }}
+                        aria-label="Video"
+                      />
+                    ) : null}
                     {localPhotoUrl(m.message_id) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
@@ -1092,6 +1185,45 @@ export default function ChatPage() {
               </Button>
             ) : null}
           </div>
+          {videoDraft ? (
+            <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
+              <video
+                src={videoDraft.url}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label="Video preview"
+                style={{ maxWidth: 280, maxHeight: 240, borderRadius: 8 }}
+                onLoadedMetadata={(e) => {
+                  const duration = e.currentTarget.duration;
+                  if (!Number.isFinite(duration)) return;
+                  setVideoDraft((prev) => (prev ? { ...prev, duration } : prev));
+                }}
+              />
+              <p style={{ margin: 0, color: "var(--qp-ink-muted)", fontSize: "0.85rem" }}>
+                {videoDraft.duration > 0
+                  ? `${Math.floor(videoDraft.duration / 60)}:${String(Math.floor(videoDraft.duration) % 60).padStart(2, "0")}`
+                  : "Video"}
+                {videoDraft.duration > VIDEO_MAX_SECONDS ? " · too long" : ""}
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <Button type="button" onClick={() => void sendVideoDraft()} aria-label="Send video">
+                  Send video
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="Cancel video"
+                  onClick={() => {
+                    URL.revokeObjectURL(videoDraft.url);
+                    setVideoDraft(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : null}
           {photoDraft ? (
             <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}

@@ -9,7 +9,8 @@
 
 const DB_NAME = "quepii-offline-v2";
 const STORE = "outbox";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const BLOB_STORE = "cipher-blobs";
 
 export type OutboxStatus =
   | "QUEUED"
@@ -21,8 +22,10 @@ export type OutboxStatus =
 
 /** Encrypted media waiting for upload. Ciphertext only — never the photo or audio. */
 export type PendingMedia = {
-  kind: "voice_note" | "image" | "snap";
+  kind: "voice_note" | "image" | "snap" | "video";
   ciphertext_b64: string;
+  /** Ciphertext kept in the blob store when it is too large for the outbox row. */
+  blob_id?: string;
   media_key: string;
   nonce: string;
   ciphertext_hash: string;
@@ -96,9 +99,40 @@ function openDb(): Promise<IDBDatabase> {
         os.createIndex("by_created", "created_at", { unique: false });
         os.createIndex("by_status", "status", { unique: false });
       }
+      if (!db.objectStoreNames.contains(BLOB_STORE)) db.createObjectStore(BLOB_STORE);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+  });
+}
+
+export async function putCipherBlob(id: string, bytes: Uint8Array): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(BLOB_STORE, "readwrite");
+    tx.objectStore(BLOB_STORE).put(bytes, id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getCipherBlob(id: string): Promise<Uint8Array | null> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(BLOB_STORE, "readonly");
+    const req = tx.objectStore(BLOB_STORE).get(id);
+    req.onsuccess = () => resolve((req.result as Uint8Array | undefined) ?? null);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function deleteCipherBlob(id: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(BLOB_STORE, "readwrite");
+    tx.objectStore(BLOB_STORE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
   });
 }
 

@@ -47,7 +47,7 @@ import {
   encryptAndUploadMedia,
   validateMediaBytes,
 } from "../src/lib/media";
-import { mediaValidationMessage, VOICE_MAX_SECONDS } from "../src/lib/media-validate";
+import { mediaValidationMessage, VIDEO_MAX_SECONDS, VOICE_MAX_SECONDS } from "../src/lib/media-validate";
 import { readVoiceCiphertext, writeVoiceCiphertext } from "../src/lib/voice-file";
 import { stripJpegExif } from "../src/lib/photo";
 import {
@@ -97,6 +97,7 @@ export default function ChatScreen() {
     mime: string;
     name: string;
     asSnap?: boolean;
+    durationSeconds?: number;
   } | null>(null);
   const [stickerOpen, setStickerOpen] = useState(false);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
@@ -424,11 +425,15 @@ export default function ChatScreen() {
       );
       return;
     }
+    const rawDuration = asset.duration ?? 0;
+    const durationSeconds =
+      rawDuration > 1000 ? Math.round(rawDuration / 1000) : Math.round(rawDuration);
     setPreviewMeta({
       bytes,
       mime: check.mediaType,
-      name: asset.fileName || "attachment",
+      name: asset.fileName || (check.kind === "video" ? "video" : "attachment"),
       asSnap,
+      durationSeconds: durationSeconds || undefined,
     });
   }
 
@@ -461,6 +466,31 @@ export default function ChatScreen() {
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       quality: 0.82,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    await stageAsset(result.assets[0], false);
+  }
+
+  async function recordVideo() {
+    setError(null);
+    const cam = await ImagePicker.requestCameraPermissionsAsync();
+    if (!cam.granted) {
+      setError(
+        cam.canAskAgain === false
+          ? "Camera access is blocked. Enable it in Settings."
+          : "Camera access is needed to record a video.",
+      );
+      return;
+    }
+    const mic = await Audio.requestPermissionsAsync();
+    if (!mic.granted) {
+      setError("Microphone access is needed to record a video.");
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      videoMaxDuration: VIDEO_MAX_SECONDS,
+      quality: 0.7,
     });
     if (result.canceled || !result.assets[0]) return;
     await stageAsset(result.assets[0], false);
@@ -501,6 +531,50 @@ export default function ChatScreen() {
     try {
       const check = validateMediaBytes(previewMeta.bytes, previewMeta.mime);
       if (!check.ok) throw new Error("unsupported");
+      if (check.kind === "video" && partnerDeviceId) {
+        if ((previewMeta.durationSeconds ?? 0) > VIDEO_MAX_SECONDS) {
+          throw new Error(mediaValidationMessage("video_too_long"));
+        }
+        const sealed = encryptMedia(previewMeta.bytes);
+        const messageId = cryptoRandomId();
+        const filePath = await writeVoiceCiphertext(messageId, sealed.ciphertext);
+        const preview = JSON.stringify({
+          mime: check.mediaType,
+          duration_seconds: previewMeta.durationSeconds,
+        });
+        await enqueueEncryptedMobile({
+          id: messageId,
+          conversation_id: conversationId,
+          recipient_device_id: partnerDeviceId,
+          message_type: "media",
+          ciphertext: "",
+          protocol_version: 1,
+          pending_media: {
+            kind: "video",
+            file_path: filePath,
+            media_key: encodePublicKey(sealed.mediaKey),
+            nonce: encodePublicKey(sealed.nonce),
+            ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+            mime: check.mediaType,
+            duration_seconds: previewMeta.durationSeconds,
+          },
+        });
+        setMessages((prev) => [
+          {
+            message_id: messageId,
+            ciphertext: "",
+            created_at: new Date().toISOString(),
+            plaintext: preview,
+            message_type: "media",
+            delivery: online ? "sending" : "queued",
+          },
+          ...prev,
+        ]);
+        setPreviewMeta(null);
+        setUploadPhase(null);
+        void runOutboxFlush();
+        return;
+      }
       if ((check.kind === "image" || asSnap) && partnerDeviceId) {
         const bytes = stripJpegExif(previewMeta.bytes);
         const sealed = encryptMedia(bytes);
@@ -1122,6 +1196,14 @@ export default function ChatScreen() {
               accessibilityLabel="Attach file"
             >
               <Text style={styles.iconTxt}>＋</Text>
+            </Pressable>
+            <Pressable
+              style={styles.iconBtn}
+              onPress={() => void recordVideo()}
+              accessibilityRole="button"
+              accessibilityLabel="Record video"
+            >
+              <Text style={styles.iconTxt}>▶</Text>
             </Pressable>
             <Pressable
               style={styles.iconBtn}

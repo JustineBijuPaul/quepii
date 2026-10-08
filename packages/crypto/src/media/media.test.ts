@@ -22,6 +22,14 @@ test("photo sentinel ciphertext does not contain the plaintext marker", () => {
   assert.throws(() => decryptMedia(sealed.ciphertext, randomBytes(32), sealed.nonce));
 });
 
+test("video sentinel ciphertext does not contain the plaintext marker", () => {
+  const marker = "QUEPII_VIDEO_E2EE_SENTINEL_2026";
+  const plain = new TextEncoder().encode(marker);
+  const sealed = encryptMedia(plain);
+  assert.equal(new TextDecoder().decode(sealed.ciphertext).includes(marker), false);
+  assert.throws(() => decryptMedia(sealed.ciphertext, randomBytes(32), sealed.nonce));
+});
+
 test("voice sentinel ciphertext does not contain the plaintext marker", () => {
   const marker = "QUEPII_VOICE_E2EE_SENTINEL_2026";
   const plain = new TextEncoder().encode(marker);
