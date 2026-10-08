@@ -102,25 +102,53 @@ export function generateOneTimePreKeys(count: number, startKeyId = 1) {
   });
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
-  if (typeof Buffer !== "undefined") {
-    return Buffer.from(bytes).toString("base64url");
-  }
+function standardBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const b of bytes) binary += String.fromCharCode(b);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-function base64UrlToBytes(encoded: string): Uint8Array {
-  if (typeof Buffer !== "undefined") {
-    return new Uint8Array(Buffer.from(encoded, "base64url"));
-  }
+function standardBase64UrlToBytes(encoded: string): Uint8Array {
   const padded = encoded.replace(/-/g, "+").replace(/_/g, "/");
   const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
   const binary = atob(padded + pad);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
+}
+
+/**
+ * Browser bundles polyfill `Buffer` without Node's `base64url` encoding.
+ * Calling `toString("base64url")` throws "Unknown encoding: base64url" and
+ * aborts signup after the account is created. Prefer native base64url, then
+ * standard base64, then btoa.
+ */
+function bytesToBase64Url(bytes: Uint8Array): string {
+  if (typeof Buffer !== "undefined") {
+    try {
+      return Buffer.from(bytes).toString("base64url");
+    } catch {
+      return Buffer.from(bytes)
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    }
+  }
+  return standardBase64Url(bytes);
+}
+
+function base64UrlToBytes(encoded: string): Uint8Array {
+  if (typeof Buffer !== "undefined") {
+    try {
+      return new Uint8Array(Buffer.from(encoded, "base64url"));
+    } catch {
+      const padded = encoded.replace(/-/g, "+").replace(/_/g, "/");
+      const pad = padded.length % 4 === 0 ? "" : "=".repeat(4 - (padded.length % 4));
+      return new Uint8Array(Buffer.from(padded + pad, "base64"));
+    }
+  }
+  return standardBase64UrlToBytes(encoded);
 }
 
 export function encodePublicKey(key: Uint8Array): string {

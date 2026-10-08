@@ -22,6 +22,12 @@ function queryParam(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
+function errorCode(err: unknown): { status?: number; code?: string } {
+  if (!err || typeof err !== "object") return {};
+  const e = err as { status?: number; code?: string };
+  return { status: e.status, code: e.code };
+}
+
 export default function AuthPage() {
   const router = useRouter();
   const [mode, setMode] = useState<"login" | "register">("register");
@@ -64,19 +70,39 @@ export default function AuthPage() {
     setError(null);
     setAuthState("AUTHENTICATING");
     try {
+      let alreadyExists = false;
       if (mode === "register") {
-        await api.register({ email, password, display_name: displayName || undefined });
+        try {
+          await api.register({ email, password, display_name: displayName || undefined });
+        } catch (err) {
+          const { status, code } = errorCode(err);
+          if (status !== 409 && code !== "CONFLICT") throw err;
+          alreadyExists = true;
+        }
       }
       const keys = await loadOrCreateDeviceKeys();
-      const result = await api.login({
-        email,
-        password,
-        device: {
-          platform: "web",
-          device_name: "Quepii Web",
-          ...keys.publicDevicePayload,
-        },
-      });
+      let result;
+      try {
+        result = await api.login({
+          email,
+          password,
+          device: {
+            platform: "web",
+            device_name: "Quepii Web",
+            ...keys.publicDevicePayload,
+          },
+        });
+      } catch (err) {
+        if (alreadyExists) {
+          setMode("login");
+          setAuthState("ERROR");
+          setError(
+            "This email already has an account, and that password didn't match. Sign in, or use Forgot password.",
+          );
+          return;
+        }
+        throw err;
+      }
       await bindDeviceId(result.device.id);
       setSession(result.session.access_token, result.session.refresh_token);
       setAuthState("AUTHENTICATED");

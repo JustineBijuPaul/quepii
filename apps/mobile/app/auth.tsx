@@ -138,26 +138,45 @@ export default function AuthScreen() {
     setLoading(true);
     try {
       const client = bareApi();
+      let alreadyExists = false;
       if (mode === "register") {
-        await client.register({
-          email: trimmedEmail,
-          password,
-          display_name: displayName.trim() || undefined,
-        });
-        if (displayName.trim()) await setProfileOnboardingDone(true);
+        try {
+          await client.register({
+            email: trimmedEmail,
+            password,
+            display_name: displayName.trim() || undefined,
+          });
+          if (displayName.trim()) await setProfileOnboardingDone(true);
+        } catch (err) {
+          const e = err as { status?: number; code?: string };
+          if (e.status !== 409 && e.code !== "CONFLICT") throw err;
+          alreadyExists = true;
+        }
       }
 
       const keys = await loadOrCreateDeviceKeys();
       await resetMessagingProtocol();
-      const result = await client.login({
-        email: trimmedEmail,
-        password,
-        device: {
-          platform: devicePlatform(),
-          device_name: deviceDisplayName(),
-          ...keys.publicDevicePayload,
-        },
-      });
+      let result;
+      try {
+        result = await client.login({
+          email: trimmedEmail,
+          password,
+          device: {
+            platform: devicePlatform(),
+            device_name: deviceDisplayName(),
+            ...keys.publicDevicePayload,
+          },
+        });
+      } catch (err) {
+        if (alreadyExists) {
+          setMode("login");
+          setError(
+            "This email already has an account, and that password didn't match. Sign in, or reset your password.",
+          );
+          return;
+        }
+        throw err;
+      }
       await bindDeviceId(result.device.id);
       await setSession(result.session.access_token, result.session.refresh_token);
       void registerPushAfterAuth();

@@ -46,3 +46,26 @@ test("99 identity public keys encode/decode stably", () => {
   const dec = decodePublicKey(enc);
   assert.deepEqual(Buffer.from(dec), Buffer.from(id.publicKey));
 });
+
+test("99 identity encoding works when Buffer lacks base64url", () => {
+  const id = generateIdentityKeyPair();
+  const protoToString = Buffer.prototype.toString;
+  const bufferFrom = Buffer.from;
+  Buffer.prototype.toString = function (this: Buffer, encoding?: BufferEncoding) {
+    if (encoding === "base64url") throw new TypeError("Unknown encoding: base64url");
+    return protoToString.call(this, encoding);
+  } as typeof Buffer.prototype.toString;
+  Buffer.from = ((...args: Parameters<typeof Buffer.from>) => {
+    if (args[1] === "base64url") throw new TypeError("Unknown encoding: base64url");
+    return bufferFrom.apply(Buffer, args);
+  }) as typeof Buffer.from;
+  try {
+    const enc = encodePublicKey(id.publicKey);
+    assert.equal(enc.includes("+"), false);
+    assert.equal(enc.includes("/"), false);
+    assert.deepEqual(Buffer.from(decodePublicKey(enc)), Buffer.from(id.publicKey));
+  } finally {
+    Buffer.prototype.toString = protoToString;
+    Buffer.from = bufferFrom;
+  }
+});
