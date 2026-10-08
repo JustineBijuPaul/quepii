@@ -5,11 +5,11 @@
  * does not drop established sessions. Records are opaque Uint8Array blobs
  * produced by X3DHSessionProtocol (already serialized). Never uploaded.
  *
- * Storage: IndexedDB on this origin (same trust boundary as device keys).
- * Not forensic-secure against XSS; prefer WebAuthn wrap (OD-003) later.
+ * Session records are sealed with the same non-exportable key as device keys.
  */
 
 import type { SessionStore } from "@quepii/crypto";
+import { openString, sealString, VAULT_PREFIX } from "./vault";
 
 const DB_NAME = "quepii-sessions-v1";
 const STORE = "sessions";
@@ -67,7 +67,21 @@ export class IndexedDbSessionStore implements SessionStore {
       });
       for (const row of rows) {
         if (row?.remoteDeviceId && row.record_b64) {
-          this.memory.set(row.remoteDeviceId, fromBase64(row.record_b64));
+          const encoded = await openString(row.record_b64);
+          this.memory.set(row.remoteDeviceId, fromBase64(encoded));
+          if (!row.record_b64.startsWith(VAULT_PREFIX)) {
+            const sealed: StoredRow = {
+              remoteDeviceId: row.remoteDeviceId,
+              record_b64: await sealString(encoded),
+              updated_at: new Date().toISOString(),
+            };
+            await new Promise<void>((resolve, reject) => {
+              const tx = db.transaction(STORE, "readwrite");
+              tx.objectStore(STORE).put(sealed, row.remoteDeviceId);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error);
+            });
+          }
         }
       }
     } catch {
@@ -82,7 +96,7 @@ export class IndexedDbSessionStore implements SessionStore {
     const db = await openDb();
     const row: StoredRow = {
       remoteDeviceId,
-      record_b64: toBase64(copy),
+      record_b64: await sealString(toBase64(copy)),
       updated_at: new Date().toISOString(),
     };
     // Atomic put (single key replace)
@@ -106,7 +120,7 @@ export class IndexedDbSessionStore implements SessionStore {
       req.onerror = () => reject(req.error);
     });
     if (!row?.record_b64) return null;
-    const bytes = fromBase64(row.record_b64);
+    const bytes = fromBase64(await openString(row.record_b64));
     this.memory.set(remoteDeviceId, bytes);
     return new Uint8Array(bytes);
   }

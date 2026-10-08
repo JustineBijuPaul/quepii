@@ -11,6 +11,7 @@ import {
   type SessionStore,
 } from "@quepii/crypto";
 import { IndexedDbSessionStore, wipeSessionStore } from "./session-store";
+import { openString, sealString, wipeVault } from "./vault";
 
 const DB_NAME = "quepii-crypto-v1";
 const STORE = "keys";
@@ -18,9 +19,8 @@ const STORE = "keys";
 /**
  * Web cryptographic material store.
  *
- * Private keys stay in IndexedDB on this origin (never uploaded).
- * Production hardening: wrap with WebAuthn / non-extractable Web Crypto keys (OD-003).
- * Do NOT put private keys in localStorage, Redux, cookies, or URLs.
+ * Private keys are sealed with a non-exportable AES-GCM key before IndexedDB.
+ * They are never uploaded. Do not put them in localStorage, cookies, or URLs.
  */
 
 interface StoredDeviceKeys {
@@ -51,19 +51,27 @@ function openDb(): Promise<IDBDatabase> {
 
 async function idbGet<T>(key: string): Promise<T | null> {
   const db = await openDb();
-  return new Promise((resolve, reject) => {
+  const raw = await new Promise<unknown>((resolve, reject) => {
     const tx = db.transaction(STORE, "readonly");
     const req = tx.objectStore(STORE).get(key);
-    req.onsuccess = () => resolve((req.result as T) ?? null);
+    req.onsuccess = () => resolve(req.result ?? null);
     req.onerror = () => reject(req.error);
   });
+  if (raw == null) return null;
+  if (typeof raw !== "string") {
+    await idbSet(key, raw).catch(() => undefined);
+    return raw as T;
+  }
+  const text = await openString(raw);
+  return JSON.parse(text) as T;
 }
 
 async function idbSet(key: string, value: unknown): Promise<void> {
   const db = await openDb();
+  const sealed = await sealString(JSON.stringify(value));
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put(value, key);
+    tx.objectStore(STORE).put(sealed, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
@@ -258,11 +266,18 @@ export async function resetSessionMemory(): Promise<void> {
   sessionStore = new IndexedDbSessionStore();
 }
 
-/** Wipe IndexedDB crypto material (logout / device revoke). Not forensic erase. */
+/** Wipe IndexedDB crypto material (device revoke). Not forensic erase. */
 export async function wipeDeviceKeys(): Promise<void> {
   protocol = null;
   await wipeSessionStore().catch(() => undefined);
   sessionStore = new IndexedDbSessionStore();
+  await wipeVault().catch(() => undefined);
+  await new Promise<void>((resolve) => {
+    const req = indexedDB.deleteDatabase("quepii-plaintext-v1");
+    req.onsuccess = () => resolve();
+    req.onerror = () => resolve();
+    req.onblocked = () => resolve();
+  });
   await new Promise<void>((resolve, reject) => {
     const req = indexedDB.deleteDatabase(DB_NAME);
     req.onsuccess = () => resolve();

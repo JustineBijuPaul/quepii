@@ -2,7 +2,7 @@
  * Module 45/50 — Conversation sync for mobile.
  */
 
-import * as FileSystem from "expo-file-system";
+import { readPlaintextCache, writePlaintextCache } from "./plaintext-cache";
 import { AppState } from "react-native";
 import { api } from "./api";
 import { decodeBytes, getMessagingProtocol } from "./keystore";
@@ -45,27 +45,11 @@ export function applyInboundWsMessage(
   return upsertByMessageId(existing, [incoming]);
 }
 
-const PLAINTEXT_FILE = "quepii-plaintext.json";
-
-async function readPlaintextCache(): Promise<Record<string, string>> {
-  try {
-    if (!FileSystem.documentDirectory) return {};
-    const path = FileSystem.documentDirectory + PLAINTEXT_FILE;
-    const info = await FileSystem.getInfoAsync(path);
-    if (!info.exists) return {};
-    const parsed = JSON.parse(await FileSystem.readAsStringAsync(path)) as Record<string, string>;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 async function rememberPlaintext(messageId: string, plaintext: string): Promise<void> {
-  if (!FileSystem.documentDirectory || !messageId || !plaintext) return;
-  const path = FileSystem.documentDirectory + PLAINTEXT_FILE;
+  if (!messageId || !plaintext) return;
   const cache = await readPlaintextCache();
   cache[messageId] = plaintext;
-  await FileSystem.writeAsStringAsync(path, JSON.stringify(cache));
+  await writePlaintextCache(cache);
 }
 
 async function decryptRow(m: {

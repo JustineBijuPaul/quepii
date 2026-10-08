@@ -9,6 +9,7 @@ import {
 } from "./secure-storage";
 import { SecureSessionStore } from "./session-store";
 import { clearOutboxMobile } from "./offline-outbox";
+import { wipePlaintextCache } from "./plaintext-cache";
 
 const DEVICE_ID_KEY = "quepii.device.id";
 const IDENTITY_PRIV_KEY = "quepii.identity.private";
@@ -117,6 +118,7 @@ export async function clearLocalClientState(): Promise<void> {
     await store.deleteItem(k).catch(() => undefined);
   }
   await clearOutboxMobile().catch(() => undefined);
+  await wipePlaintextCache().catch(() => undefined);
   const sessions = new SecureSessionStore();
   await sessions.wipeAll().catch(() => undefined);
 }

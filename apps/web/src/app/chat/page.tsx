@@ -6,7 +6,7 @@ import { decodePublicKey, encodePublicKey } from "@quepii/crypto";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
 import { encodeBytes, getMessagingProtocol } from "@/lib/keystore";
-import { saveMessagePlaintext } from "@/lib/message-plaintext";
+import { saveMessagePlaintext, sealLegacyPlaintext } from "@/lib/message-plaintext";
 import { encryptAndUploadMedia } from "@/lib/media";
 import { mediaValidationMessage, validateMediaBytes } from "@/lib/media-validate";
 import { getAccessToken } from "@/lib/session";
@@ -144,6 +144,7 @@ export default function ChatPage() {
     (async () => {
       try {
         setPageState("loading");
+        void sealLegacyPlaintext().catch(() => undefined);
         const connection = await api.getConnection();
         if (!("id" in connection) || !connection.id) {
           router.replace("/connect");
