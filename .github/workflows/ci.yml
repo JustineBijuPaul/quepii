@@ -204,7 +204,7 @@ jobs:
           docker run --rm --entrypoint '' "quepii-api:${GITHUB_SHA}" sh -c 'test ! -f /.env && test ! -f /app/.env && echo no_env_in_image'
 
       - name: Container vulnerability scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         continue-on-error: false
         with:
           image-ref: "quepii-api:${{ github.sha }}"
