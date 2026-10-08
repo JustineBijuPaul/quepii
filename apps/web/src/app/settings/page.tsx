@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Panel, TextField } from "@quepii/ui";
+import { AppShell } from "@/components/AppShell";
 import { api } from "@/lib/api";
 import { getAccessToken, notifyLogout } from "@/lib/session";
 import {
@@ -155,7 +156,8 @@ export default function SettingsPage() {
   }
 
   return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}>
+    <AppShell>
+    <main id="main" style={{ width: "100%", display: "grid", justifyItems: "center" }}>
       <Panel title="Privacy & security">
         <p style={{ color: "var(--qp-ink-muted)" }}>
           Safer defaults apply when settings cannot be loaded. Notification previews stay generic by
@@ -357,5 +359,6 @@ export default function SettingsPage() {
         </div>
       </Panel>
     </main>
+    </AppShell>
   );
 }

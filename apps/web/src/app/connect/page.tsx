@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import QRCode from "qrcode";
 import { Button, Panel, TextField } from "@quepii/ui";
+import { AppShell } from "@/components/AppShell";
 import { api } from "@/lib/api";
 import { rememberPendingInvite } from "@/lib/auth-state";
 import { getAccessToken } from "@/lib/session";
@@ -288,14 +289,17 @@ export default function ConnectPage() {
 
   if (uiState === "LOADING") {
     return (
-      <main style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+      <AppShell>
+      <main id="main" style={{ width: "100%", display: "grid", justifyItems: "center" }}>
         <p style={{ color: "var(--qp-ink-muted)" }}>Loading connection…</p>
       </main>
+      </AppShell>
     );
   }
 
   return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}>
+    <AppShell>
+    <main id="main" style={{ width: "100%", display: "grid", justifyItems: "center" }}>
       <Panel title="Connect your partner">
         <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
           Share your invite link. When they join, you approve the request to start chatting.
@@ -402,5 +406,6 @@ export default function ConnectPage() {
         ) : null}
       </Panel>
     </main>
+    </AppShell>
   );
 }

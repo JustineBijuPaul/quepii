@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { DevicePublic } from "@quepii/types";
 import { Button, Panel } from "@quepii/ui";
+import { AppShell } from "@/components/AppShell";
 import { api } from "@/lib/api";
 import { getAccessToken } from "@/lib/session";
 import { userFacingMessage } from "@/lib/user-facing-error";
@@ -74,7 +75,8 @@ export default function DevicesPage() {
   }
 
   return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: "1.5rem" }}>
+    <AppShell>
+    <main id="main" style={{ width: "100%", display: "grid", justifyItems: "center" }}>
       <Panel title="Devices">
         <p style={{ color: "var(--qp-ink-muted)" }}>
           Each installation has independent security state. Revoking a device ends its sessions and
@@ -136,5 +138,6 @@ export default function DevicesPage() {
         </Button>
       </Panel>
     </main>
+    </AppShell>
   );
 }

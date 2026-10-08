@@ -1,6 +1,6 @@
 import { color, radius, space } from "@quepii/tokens";
 
-/** Module 90 — mobile theme derived from shared tokens. */
+/** Mobile uses the shared dark palette. Light tokens exist in @quepii/tokens for web. */
 export const colors = {
   bg: color.bg0,
   surface: color.surface,

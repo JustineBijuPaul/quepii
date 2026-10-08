@@ -10,6 +10,7 @@ import { saveMessagePlaintext, sealLegacyPlaintext } from "@/lib/message-plainte
 import { encryptAndUploadMedia } from "@/lib/media";
 import { getAccessToken } from "@/lib/session";
 import { PrivacyShield } from "@/components/PrivacyShield";
+import { AppShell } from "@/components/AppShell";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
 import { AsyncStateView, OfflineBanner } from "@/components/AsyncStateView";
 import { MediaViewer } from "@/components/MediaViewer";
@@ -897,15 +898,12 @@ export default function ChatPage() {
         mimeHint={snapView?.mime}
         onClose={() => setSnapView(null)}
       />
+      <AppShell>
       <main
         id="main"
         style={{
-          minHeight: "100vh",
           display: "flex",
           flexDirection: "column",
-          padding: "1rem",
-          maxWidth: 960,
-          margin: "0 auto",
           width: "100%",
           boxSizing: "border-box",
         }}
@@ -921,7 +919,7 @@ export default function ChatPage() {
           if (file) stageFile(file, false);
         }}
       >
-        <Panel title={`Chat with ${partnerName}`}>
+        <Panel wide title={`Chat with ${partnerName}`}>
           <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
             {copy.security.encrypted}. The server only sees ciphertext.
           </p>
@@ -1348,6 +1346,7 @@ export default function ChatPage() {
           </div>
         </Panel>
       </main>
+      </AppShell>
     </PrivacyShield>
   );
 }

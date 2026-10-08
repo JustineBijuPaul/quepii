@@ -8,8 +8,7 @@ export function BrandMark({ size = 40 }: { size?: number }) {
         width: size,
         height: size,
         borderRadius: size * 0.28,
-        background: "linear-gradient(145deg, var(--qp-accent), #1f6f4a)",
-        boxShadow: "0 10px 30px rgba(62, 207, 142, 0.25)",
+        background: "var(--qp-accent)",
       }}
     />
   );
@@ -33,13 +32,15 @@ export function Button({
       style={{
         border: variant === "ghost" ? "1px solid rgba(255,255,255,0.15)" : "none",
         background: backgrounds[variant],
-        color: variant === "ghost" ? "var(--qp-ink)" : "#06140d",
+        color: variant === "ghost" ? "var(--qp-ink)" : "var(--qp-accent-ink)",
         borderRadius: 999,
-        padding: "0.75rem 1.25rem",
+        padding: "0.7rem 1.15rem",
+        minHeight: 44,
         fontWeight: 650,
         fontFamily: "var(--qp-font-body)",
         cursor: props.disabled ? "not-allowed" : "pointer",
         opacity: props.disabled ? 0.6 : 1,
+        transition: "transform var(--qp-motion-fast, 140ms) ease",
         ...((props.style as object) ?? {}),
       }}
     >
@@ -85,16 +86,24 @@ export function TextField({
   );
 }
 
-export function Panel({ title, children }: { title?: string; children: ReactNode }) {
+export function Panel({
+  title,
+  children,
+  wide = false,
+}: {
+  title?: string;
+  children: ReactNode;
+  wide?: boolean;
+}) {
   return (
     <section
       style={{
-        width: "min(420px, 100%)",
+        width: wide ? "min(880px, 100%)" : "min(440px, 100%)",
         padding: "var(--qp-space-5)",
         borderRadius: "calc(var(--qp-radius) + 4px)",
-        background: "rgba(26, 34, 44, 0.82)",
-        border: "1px solid rgba(255,255,255,0.08)",
-        backdropFilter: "blur(12px)",
+        background: "var(--qp-bg-1)",
+        border: "1px solid var(--qp-border)",
+        boxShadow: "var(--qp-shadow-card)",
       }}
     >
       {title ? (
