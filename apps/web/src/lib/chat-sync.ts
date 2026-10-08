@@ -7,7 +7,8 @@
  */
 
 import { api } from "./api";
-import { decodeBytes, getMessagingProtocol } from "./keystore";
+import { decodeBytes, getLocalDeviceId, getMessagingProtocol } from "./keystore";
+import { loadMessagePlaintext, saveMessagePlaintext } from "./message-plaintext";
 import {
   loadSyncCursor,
   mergeDelivery,
@@ -47,6 +48,20 @@ async function decryptRow(
     created_at: m.created_at,
     delivery: "delivered",
   };
+  const cached = await loadMessagePlaintext(m.message_id).catch(() => null);
+  if (cached) {
+    row.plaintext = cached;
+    return row;
+  }
+
+  const localDeviceId = await getLocalDeviceId().catch(() => null);
+  // Ciphertext we sent is keyed for the partner. Opening it as if we were
+  // the recipient creates a bogus session and still fails authentication.
+  if (localDeviceId && m.sender_device_id === localDeviceId) {
+    row.decrypt_error = "LOCAL_COPY_UNAVAILABLE";
+    return row;
+  }
+
   if (m.protocol_header && m.sender_device_id) {
     try {
       const protocol = await getMessagingProtocol();
@@ -56,6 +71,7 @@ async function decryptRow(
         decodeBytes(m.protocol_header),
       );
       row.plaintext = new TextDecoder().decode(plain);
+      void saveMessagePlaintext(m.message_id, row.plaintext).catch(() => undefined);
       // Module 62 — ack delivery after successful local decrypt (no plaintext sent).
       void api.ackMessage(m.message_id, "delivered").catch(() => undefined);
     } catch {

@@ -36,7 +36,8 @@ export function validateMediaBytes(
 ): { ok: true; kind: MediaKind; mediaType: string } | { ok: false; reason: string } {
   if (bytes.byteLength === 0) return { ok: false, reason: "empty" };
   if (bytes.byteLength > MAX_BYTES) return { ok: false, reason: "too_large" };
-  const mediaType = (mime || "application/octet-stream").toLowerCase();
+  // MediaRecorder reports "audio/webm;codecs=opus". Match the base type only.
+  const mediaType = (mime || "application/octet-stream").split(";")[0]!.trim().toLowerCase();
   const kind = ALLOWED_MIME[mediaType];
   if (!kind) return { ok: false, reason: "unsupported" };
   if (kind === "image" && bytes.byteLength >= 12) {

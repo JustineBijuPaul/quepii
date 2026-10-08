@@ -230,6 +230,11 @@ export async function loadOrCreateDeviceKeys(): Promise<{
   };
 }
 
+export async function getLocalDeviceId(): Promise<string | null> {
+  const existing = await idbGet<StoredDeviceKeys>("device");
+  return existing?.deviceId || null;
+}
+
 export async function bindDeviceId(deviceId: string): Promise<void> {
   const existing = await idbGet<StoredDeviceKeys>("device");
   if (!existing) return;

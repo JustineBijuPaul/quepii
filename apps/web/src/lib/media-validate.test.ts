@@ -23,3 +23,12 @@ test("accepts voice note mime", () => {
   assert.equal(r.ok, true);
   if (r.ok) assert.equal(r.kind, "voice_note");
 });
+
+test("accepts MediaRecorder codec suffix", () => {
+  const r = validateMediaBytes(new Uint8Array([1, 2, 3]), "audio/webm;codecs=opus");
+  assert.equal(r.ok, true);
+  if (r.ok) {
+    assert.equal(r.kind, "voice_note");
+    assert.equal(r.mediaType, "audio/webm");
+  }
+});

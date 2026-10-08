@@ -6,6 +6,7 @@ import { decodePublicKey, encodePublicKey } from "@quepii/crypto";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
 import { encodeBytes, getMessagingProtocol } from "@/lib/keystore";
+import { saveMessagePlaintext } from "@/lib/message-plaintext";
 import { encryptAndUploadMedia } from "@/lib/media";
 import { mediaValidationMessage, validateMediaBytes } from "@/lib/media-validate";
 import { getAccessToken } from "@/lib/session";
@@ -339,6 +340,7 @@ export default function ChatPage() {
     const messageId = crypto.randomUUID();
     const ciphertext = encodeBytes(sealed.ciphertext);
     const protocol_header = encodeBytes(sealed.protocolHeader);
+    await saveMessagePlaintext(messageId, plaintext).catch(() => undefined);
 
     // Persist ciphertext first (Module 43) — never store plaintext
     await enqueueEncrypted({
@@ -702,6 +704,10 @@ export default function ChatPage() {
                           </Button>
                         ) : null}
                       </>
+                    ) : m.decrypt_error === "LOCAL_COPY_UNAVAILABLE" ? (
+                      <div style={{ color: "var(--qp-ink-muted)" }}>
+                        Sent from this browser. The text was not kept on this device, so it cannot be shown again.
+                      </div>
                     ) : m.decrypt_error ? (
                       <div style={{ color: "var(--qp-danger)" }} role="alert">
                         Unable to decrypt securely
