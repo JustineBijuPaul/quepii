@@ -51,7 +51,7 @@ import {
   messageSendCopy,
   userFacingMessage,
 } from "../src/lib/user-facing-error";
-import type { UiDelivery } from "../src/lib/sync-state";
+import { applyReceipt, type UiDelivery } from "../src/lib/sync-state";
 import { AsyncStateBanner } from "../src/components/AsyncStateBanner";
 import { StickerPicker } from "../src/components/StickerPicker";
 import { ReactionBar } from "../src/components/ReactionBar";
@@ -144,11 +144,13 @@ export default function ChatScreen() {
       if (isOn) void runOutboxFlush();
     });
     const unsubFlush = onOutboxFlush((r) => {
-      if (r.sent > 0) {
+      if (r.sent_ids.length > 0) {
+        const sent = new Set(r.sent_ids);
         setStatus(messageSendCopy({}));
         setMessages((prev) =>
           prev.map((m) =>
-            m.delivery === "queued" || m.delivery === "sending" || m.delivery === "retrying"
+            sent.has(m.message_id) &&
+            (m.delivery === "queued" || m.delivery === "sending" || m.delivery === "retrying")
               ? { ...m, delivery: "sent" as UiDelivery }
               : m,
           ),
@@ -249,6 +251,13 @@ export default function ChatScreen() {
               setPresence(String(msg.payload.state));
             }
             if (msg.type === "typing") setTyping(msg.payload?.state === "start");
+            if (
+              (msg.type === "message.delivered" || msg.type === "message.read") &&
+              msg.payload?.message_id
+            ) {
+              const status = msg.type === "message.read" ? "read" : "delivered";
+              setMessages((prev) => applyReceipt(prev, String(msg.payload!.message_id), status));
+            }
             if (msg.type === "message.new" && msg.payload) {
               setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
               if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
@@ -673,6 +682,13 @@ export default function ChatScreen() {
   }
 
   function renderBody(m: SyncedChatMessage) {
+    if (m.decrypt_error === "LOCAL_COPY_UNAVAILABLE") {
+      return (
+        <Text style={styles.muted}>
+          Sent from this phone. The text was not kept on this device, so it cannot be shown again.
+        </Text>
+      );
+    }
     if (m.decrypt_error) {
       return <Text style={styles.danger}>Unable to decrypt securely</Text>;
     }

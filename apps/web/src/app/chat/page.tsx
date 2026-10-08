@@ -25,7 +25,7 @@ import {
   type SyncedChatMessage,
 } from "@/lib/chat-sync";
 import { messageSendCopy, userFacingMessage } from "@/lib/user-facing-error";
-import type { UiDelivery } from "@/lib/sync-state";
+import { applyReceipt, type UiDelivery } from "@/lib/sync-state";
 import {
   parseReactionPayload,
   parseStickerKey,
@@ -76,6 +76,10 @@ export default function ChatPage() {
   const callRef = useRef(createCallController());
   const messagesRef = useRef<SyncedChatMessage[]>([]);
   messagesRef.current = messages;
+  const logRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const scrollAnchorRef = useRef<{ height: number; top: number } | null>(null);
+  const [unseenBelow, setUnseenBelow] = useState(false);
 
   useEffect(() => {
     const c = callRef.current;
@@ -97,11 +101,13 @@ export default function ChatPage() {
   useEffect(() => {
     const unsubLife = ensureOutboxLifecycle();
     const unsubFlush = onOutboxFlush((result) => {
-      if (result.sent > 0) {
+      if (result.sent_ids.length > 0) {
+        const sent = new Set(result.sent_ids);
         setStatus(messageSendCopy({}));
         setMessages((prev) =>
           prev.map((m) =>
-            m.delivery === "queued" || m.delivery === "sending" || m.delivery === "retrying"
+            sent.has(m.message_id) &&
+            (m.delivery === "queued" || m.delivery === "sending" || m.delivery === "retrying")
               ? { ...m, delivery: "sent" as UiDelivery }
               : m,
           ),
@@ -241,6 +247,13 @@ export default function ChatPage() {
           };
           if (msg.type === "presence" && msg.payload?.state) setPresence(String(msg.payload.state));
           if (msg.type === "typing") setTyping(msg.payload?.state === "start");
+          if (
+            (msg.type === "message.delivered" || msg.type === "message.read") &&
+            msg.payload?.message_id
+          ) {
+            const status = msg.type === "message.read" ? "read" : "delivered";
+            setMessages((prev) => applyReceipt(prev, String(msg.payload!.message_id), status));
+          }
           if (msg.type === "message.new" && msg.payload) {
             setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
             // Debounced sync for decryption — avoid full pull on every event (Module 89)
@@ -353,6 +366,7 @@ export default function ChatPage() {
     });
 
     const offline = typeof navigator !== "undefined" && !navigator.onLine;
+    stickToBottomRef.current = true;
     setMessages((prev) => [
       {
         message_id: messageId,
@@ -396,8 +410,30 @@ export default function ChatPage() {
     await runOutboxFlush();
   }
 
+  useEffect(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const anchor = scrollAnchorRef.current;
+    if (anchor) {
+      el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
+      scrollAnchorRef.current = null;
+      return;
+    }
+    if (stickToBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      setUnseenBelow(false);
+      return;
+    }
+    setUnseenBelow(true);
+  }, [messages]);
+
   async function loadOlder() {
     if (!conversationId) return;
+    const el = logRef.current;
+    if (el) {
+      scrollAnchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
+      stickToBottomRef.current = false;
+    }
     setSyncing(true);
     try {
       const { messages: next } = await syncOlderMessages(conversationId, messagesRef.current);
@@ -479,10 +515,7 @@ export default function ChatPage() {
   });
   /** Module 89 — window DOM nodes; older history via pagination, not full mount. */
   const RENDER_WINDOW = 120;
-  const visibleMessages =
-    filteredMessages.length > RENDER_WINDOW
-      ? filteredMessages.slice(filteredMessages.length - RENDER_WINDOW)
-      : filteredMessages;
+  const visibleMessages = [...filteredMessages.slice(0, RENDER_WINDOW)].reverse();
 
   async function onPickFile(file: File | null, asSnap = false) {
     if (!file || !conversationId || !partnerDeviceId) return;
@@ -649,9 +682,17 @@ export default function ChatPage() {
             {uploadStatus ? ` · Upload: ${uploadStatus}` : ""}
           </p>
           <div
+            ref={logRef}
             role="log"
             aria-label="Message history"
             aria-relevant="additions"
+            onScroll={() => {
+              const el = logRef.current;
+              if (!el) return;
+              const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+              stickToBottomRef.current = nearBottom;
+              if (nearBottom) setUnseenBelow(false);
+            }}
             style={{
               margin: "1rem 0",
               flex: 1,
@@ -780,6 +821,20 @@ export default function ChatPage() {
               })
             )}
           </div>
+          {unseenBelow ? (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                stickToBottomRef.current = true;
+                const el = logRef.current;
+                if (el) el.scrollTop = el.scrollHeight;
+                setUnseenBelow(false);
+              }}
+            >
+              New messages
+            </Button>
+          ) : null}
           {ready ? (
             <Button type="button" variant="ghost" onClick={() => void loadOlder()} disabled={syncing}>
               Load older messages

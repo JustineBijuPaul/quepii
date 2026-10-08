@@ -6,7 +6,12 @@ import { api } from "./api";
 import { flushOutbox, type QueuedEnvelope } from "./offline-queue";
 import { getAccessToken } from "./session";
 
-export type FlushResult = { sent: number; failed: number; paused_auth: boolean };
+export type FlushResult = {
+  sent: number;
+  failed: number;
+  paused_auth: boolean;
+  sent_ids: string[];
+};
 
 type Listener = (result: FlushResult) => void;
 
@@ -34,7 +39,7 @@ async function sendEnvelope(env: QueuedEnvelope): Promise<void> {
 
 export async function runOutboxFlush(): Promise<FlushResult> {
   if (!getAccessToken()) {
-    return { sent: 0, failed: 0, paused_auth: true };
+    return { sent: 0, failed: 0, paused_auth: true, sent_ids: [] };
   }
   const result = await flushOutbox(sendEnvelope);
   for (const l of listeners) l(result);

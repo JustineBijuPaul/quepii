@@ -105,11 +105,12 @@ export async function requeueFailed(
 export async function flushOutboxMobile(
   send: (env: MobileQueuedEnvelope) => Promise<void>,
   testMode = false,
-): Promise<{ sent: number; failed: number }> {
-  if (flushing) return { sent: 0, failed: 0 };
+): Promise<{ sent: number; failed: number; sent_ids: string[] }> {
+  if (flushing) return { sent: 0, failed: 0, sent_ids: [] };
   flushing = true;
   let sent = 0;
   let failed = 0;
+  const sent_ids: string[] = [];
   try {
     const items = await listOutboxMobile(testMode);
     const now = Date.now();
@@ -134,6 +135,7 @@ export async function flushOutboxMobile(
       try {
         await send(attempting);
         sent += 1;
+        sent_ids.push(item.id);
         // drop from queue on success
       } catch {
         failed += 1;
@@ -149,5 +151,5 @@ export async function flushOutboxMobile(
   } finally {
     flushing = false;
   }
-  return { sent, failed };
+  return { sent, failed, sent_ids };
 }

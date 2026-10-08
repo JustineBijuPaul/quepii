@@ -25,6 +25,7 @@ test("mobile outbox: enqueue → flush success removes item", async () => {
   assert.equal((await listOutboxMobile(true)).length, 1);
   const result = await flushOutboxMobile(async () => undefined, true);
   assert.equal(result.sent, 1);
+  assert.deepEqual(result.sent_ids, ["m1"]);
   assert.equal((await listOutboxMobile(true)).length, 0);
 });
 

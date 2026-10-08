@@ -6,7 +6,12 @@ import { api } from "./api";
 import { flushOutboxMobile, listOutboxMobile, type MobileQueuedEnvelope } from "./offline-outbox";
 import { getAccessToken } from "./session";
 
-export type FlushResult = { sent: number; failed: number; pending: number };
+export type FlushResult = {
+  sent: number;
+  failed: number;
+  pending: number;
+  sent_ids: string[];
+};
 
 type Listener = (result: FlushResult) => void;
 const listeners = new Set<Listener>();
@@ -32,7 +37,7 @@ async function sendEnvelope(env: MobileQueuedEnvelope): Promise<void> {
 
 export async function runOutboxFlush(): Promise<FlushResult> {
   if (!(await getAccessToken())) {
-    return { sent: 0, failed: 0, pending: 0 };
+    return { sent: 0, failed: 0, pending: 0, sent_ids: [] };
   }
   const result = await flushOutboxMobile(sendEnvelope);
   const pending = (await listOutboxMobile()).length;

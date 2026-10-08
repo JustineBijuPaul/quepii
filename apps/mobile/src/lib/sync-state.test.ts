@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeDelivery, upsertByMessageId } from "./sync-state.js";
+import { applyReceipt, mergeDelivery, upsertByMessageId } from "./sync-state.js";
 
 test("delivery never regresses", () => {
   assert.equal(mergeDelivery("read", "sent"), "read");
   assert.equal(mergeDelivery("delivered", "queued"), "delivered");
+});
+
+test("applyReceipt does not regress read", () => {
+  const next = applyReceipt([{ message_id: "a", delivery: "read" as const }], "a", "delivered");
+  assert.equal(next[0]?.delivery, "read");
 });
 
 test("upsert dedupes", () => {

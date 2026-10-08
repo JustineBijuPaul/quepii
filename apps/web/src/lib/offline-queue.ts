@@ -209,15 +209,16 @@ let flushing = false;
  */
 export async function flushOutbox(
   send: (env: QueuedEnvelope) => Promise<void>,
-): Promise<{ sent: number; failed: number; paused_auth: boolean }> {
-  if (flushing) return { sent: 0, failed: 0, paused_auth: false };
+): Promise<{ sent: number; failed: number; paused_auth: boolean; sent_ids: string[] }> {
+  if (flushing) return { sent: 0, failed: 0, paused_auth: false, sent_ids: [] };
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    return { sent: 0, failed: 0, paused_auth: false };
+    return { sent: 0, failed: 0, paused_auth: false, sent_ids: [] };
   }
   flushing = true;
   let sent = 0;
   let failed = 0;
   let paused_auth = false;
+  const sent_ids: string[] = [];
   try {
     const items = await listOutbox();
     const now = Date.now();
@@ -237,6 +238,7 @@ export async function flushOutbox(
         await markOutboxStatus(item.id, "SENT");
         await removeFromOutbox(item.id);
         sent += 1;
+        sent_ids.push(item.id);
       } catch (err) {
         const cls = classifySendError(err);
         if (cls.auth) {
@@ -263,7 +265,7 @@ export async function flushOutbox(
   } finally {
     flushing = false;
   }
-  return { sent, failed, paused_auth };
+  return { sent, failed, paused_auth, sent_ids };
 }
 
 export function isFlushInFlight(): boolean {

@@ -39,6 +39,8 @@ async function decryptRow(
     created_at: string;
   },
 ): Promise<SyncedChatMessage> {
+  const localDeviceId = await getLocalDeviceId().catch(() => null);
+  const own = Boolean(localDeviceId && m.sender_device_id === localDeviceId);
   const row: SyncedChatMessage = {
     message_id: m.message_id,
     ciphertext: m.ciphertext,
@@ -46,7 +48,9 @@ async function decryptRow(
     sender_device_id: m.sender_device_id,
     message_type: m.message_type,
     created_at: m.created_at,
-    delivery: "delivered",
+    // Inbound rows have no tick until the partner's copy is this device.
+    // Own rows are "sent" until a real receipt arrives.
+    delivery: own ? "sent" : undefined,
   };
   const cached = await loadMessagePlaintext(m.message_id).catch(() => null);
   if (cached) {
@@ -54,10 +58,9 @@ async function decryptRow(
     return row;
   }
 
-  const localDeviceId = await getLocalDeviceId().catch(() => null);
   // Ciphertext we sent is keyed for the partner. Opening it as if we were
   // the recipient creates a bogus session and still fails authentication.
-  if (localDeviceId && m.sender_device_id === localDeviceId) {
+  if (own) {
     row.decrypt_error = "LOCAL_COPY_UNAVAILABLE";
     return row;
   }
@@ -72,8 +75,11 @@ async function decryptRow(
       );
       row.plaintext = new TextDecoder().decode(plain);
       void saveMessagePlaintext(m.message_id, row.plaintext).catch(() => undefined);
-      // Module 62 — ack delivery after successful local decrypt (no plaintext sent).
-      void api.ackMessage(m.message_id, "delivered").catch(() => undefined);
+      // Chat sync runs on the open conversation. Read is clamped server-side
+      // when the user has turned receipts off. No plaintext is sent.
+      const chatOpen =
+        typeof document !== "undefined" && document.visibilityState === "visible";
+      void api.ackMessage(m.message_id, chatOpen ? "read" : "delivered").catch(() => undefined);
     } catch {
       row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
     }
@@ -101,7 +107,7 @@ export async function syncLatestMessages(
       ...prev,
       ...row,
       plaintext: row.plaintext ?? prev.plaintext,
-      delivery: mergeDelivery(prev.delivery, row.delivery ?? "delivered"),
+      delivery: row.delivery ? mergeDelivery(prev.delivery, row.delivery) : prev.delivery,
     };
   });
   if (sync.next_cursor) {
@@ -150,7 +156,6 @@ export function applyInboundWsMessage(
     protocol_header: payload.protocol_header ? String(payload.protocol_header) : undefined,
     sender_device_id: payload.sender_device_id ? String(payload.sender_device_id) : undefined,
     created_at: String(payload.created_at ?? new Date().toISOString()),
-    delivery: "delivered",
   };
   return upsertByMessageId(existing, [incoming]);
 }

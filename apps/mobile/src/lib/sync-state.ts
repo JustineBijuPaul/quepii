@@ -30,6 +30,17 @@ export function mergeDelivery(prev: UiDelivery | undefined, next: UiDelivery): U
   return RANK[next] >= RANK[prev] ? next : prev;
 }
 
+/** Apply a partner receipt without regressing a higher local state. */
+export function applyReceipt<T extends { message_id: string; delivery?: UiDelivery }>(
+  list: T[],
+  messageId: string,
+  status: "delivered" | "read",
+): T[] {
+  return list.map((m) =>
+    m.message_id === messageId ? { ...m, delivery: mergeDelivery(m.delivery, status) } : m,
+  );
+}
+
 export function upsertByMessageId<T extends { message_id: string }>(
   list: T[],
   incoming: T[],

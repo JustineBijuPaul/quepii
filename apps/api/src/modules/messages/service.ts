@@ -4,6 +4,7 @@ import type { SendMessageInput } from "@quepii/validation";
 import { pool, withTransaction } from "../../infrastructure/db.js";
 import { decodeKeyMaterial } from "../../shared/crypto-util.js";
 import { encodeSyncCursor, parseAnyCursor } from "./sync-cursor.js";
+import { clampReceiptStatus } from "./receipt-policy.js";
 import { assertNotBlocked } from "../blocks/service.js";
 
 /**
@@ -288,20 +289,27 @@ export async function updateDelivery(
     throw new AppError(ErrorCodes.FORBIDDEN, "Not authorized for this delivery record.", 403);
   }
 
+  const privacy = await pool.query(
+    `SELECT read_receipts FROM privacy_settings WHERE user_id = $1`,
+    [auth.userId],
+  );
+  const readReceiptsEnabled = privacy.rows[0]?.read_receipts !== false;
+  const effective = clampReceiptStatus(status, readReceiptsEnabled);
+
   const fields =
-    status === "delivered"
+    effective === "delivered"
       ? `status = 'delivered', delivered_at = COALESCE(delivered_at, now())`
       : `status = 'read', delivered_at = COALESCE(delivered_at, now()), read_at = COALESCE(read_at, now())`;
 
-  await pool.query(
+  const updated = await pool.query(
     `UPDATE message_delivery SET ${fields}
      WHERE message_id = $1 AND device_id = $2`,
     [messageId, auth.deviceId],
   );
 
   return {
-    updated: true,
-    status,
+    updated: (updated.rowCount ?? 0) > 0,
+    status: effective,
     conversation_id: row.conversation_id as string,
     sender_device_id: row.sender_device_id as string,
     partner_user_id:

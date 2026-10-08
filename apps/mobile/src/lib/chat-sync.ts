@@ -3,8 +3,10 @@
  */
 
 import * as FileSystem from "expo-file-system";
+import { AppState } from "react-native";
 import { api } from "./api";
 import { decodeBytes, getMessagingProtocol } from "./keystore";
+import { getDeviceId } from "./session";
 import {
   loadSyncCursor,
   mergeDelivery,
@@ -38,7 +40,6 @@ export function applyInboundWsMessage(
     protocol_header: payload.protocol_header ? String(payload.protocol_header) : undefined,
     sender_device_id: payload.sender_device_id ? String(payload.sender_device_id) : undefined,
     created_at: String(payload.created_at ?? new Date().toISOString()),
-    delivery: "delivered",
     message_type: payload.message_type ? String(payload.message_type) : undefined,
   };
   return upsertByMessageId(existing, [incoming]);
@@ -75,18 +76,24 @@ async function decryptRow(m: {
   created_at: string;
   message_type?: string;
 }): Promise<SyncedChatMessage> {
+  const localDeviceId = await getDeviceId().catch(() => null);
+  const own = Boolean(localDeviceId && m.sender_device_id === localDeviceId);
   const row: SyncedChatMessage = {
     message_id: m.message_id,
     ciphertext: m.ciphertext,
     protocol_header: m.protocol_header,
     sender_device_id: m.sender_device_id,
     created_at: m.created_at,
-    delivery: "delivered",
+    delivery: own ? "sent" : undefined,
     message_type: m.message_type,
   };
   const cached = (await readPlaintextCache())[m.message_id];
   if (cached) {
     row.plaintext = cached;
+    return row;
+  }
+  if (own) {
+    row.decrypt_error = "LOCAL_COPY_UNAVAILABLE";
     return row;
   }
   if (m.protocol_header && m.sender_device_id) {
@@ -99,7 +106,8 @@ async function decryptRow(m: {
       );
       row.plaintext = new TextDecoder().decode(plain);
       void rememberPlaintext(m.message_id, row.plaintext).catch(() => undefined);
-      void api.ackMessage(m.message_id, "delivered").catch(() => undefined);
+      const foreground = AppState.currentState === "active";
+      void api.ackMessage(m.message_id, foreground ? "read" : "delivered").catch(() => undefined);
     } catch {
       row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
     }
@@ -126,7 +134,7 @@ export async function syncLatestMessages(
       ...prev,
       ...row,
       plaintext: row.plaintext ?? prev.plaintext,
-      delivery: mergeDelivery(prev.delivery, row.delivery ?? "delivered"),
+      delivery: row.delivery ? mergeDelivery(prev.delivery, row.delivery) : prev.delivery,
     };
   });
   if (sync.next_cursor) await saveSyncCursor(conversationId, sync.next_cursor);
