@@ -105,6 +105,7 @@ export default function ChatScreen() {
     snapId: string;
     mediaKey: string;
     nonce: string;
+    mime?: string;
   } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const callRef = useRef(createMobileCallController());
@@ -445,7 +446,7 @@ export default function ChatScreen() {
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: asSnap ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.All,
+      mediaTypes: ImagePicker.MediaTypeOptions.All,
       quality: 0.85,
     });
     if (result.canceled || !result.assets[0]) return;
@@ -541,16 +542,17 @@ export default function ChatScreen() {
         const preview = JSON.stringify({
           mime: check.mediaType,
           duration_seconds: previewMeta.durationSeconds,
+          ...(asSnap ? { view_once: true } : {}),
         });
         await enqueueEncryptedMobile({
           id: messageId,
           conversation_id: conversationId,
           recipient_device_id: partnerDeviceId,
-          message_type: "media",
+          message_type: asSnap ? "snap" : "media",
           ciphertext: "",
           protocol_version: 1,
           pending_media: {
-            kind: "video",
+            kind: asSnap ? "snap" : "video",
             file_path: filePath,
             media_key: encodePublicKey(sealed.mediaKey),
             nonce: encodePublicKey(sealed.nonce),
@@ -565,7 +567,7 @@ export default function ChatScreen() {
             ciphertext: "",
             created_at: new Date().toISOString(),
             plaintext: preview,
-            message_type: "media",
+            message_type: asSnap ? "snap" : "media",
             delivery: online ? "sending" : "queued",
           },
           ...prev,
@@ -976,6 +978,7 @@ export default function ChatScreen() {
                         snapId: hit.snap_id,
                         mediaKey: parsed.media_key!,
                         nonce: parsed.nonce!,
+                        mime: (parsed as { mime?: string }).mime,
                       });
                     } catch (err) {
                       setError(userFacingMessage(err, "Couldn't open Snap."));
@@ -1286,6 +1289,7 @@ export default function ChatScreen() {
         snapId={snapView?.snapId ?? null}
         mediaKeyB64={snapView?.mediaKey}
         nonceB64={snapView?.nonce}
+        mime={snapView?.mime}
         onClose={() => setSnapView(null)}
       />
     </Screen>

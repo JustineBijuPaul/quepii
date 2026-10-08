@@ -13,6 +13,7 @@ import { PrivacyShield } from "@/components/PrivacyShield";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
 import { AsyncStateView, OfflineBanner } from "@/components/AsyncStateView";
 import { MediaViewer } from "@/components/MediaViewer";
+import { SnapViewer } from "@/components/SnapViewer";
 import { VoiceRecorder } from "@/components/VoiceRecorder";
 import { parseVoiceNote, VoiceNotePlayer } from "@/components/VoiceNotePlayer";
 import { CallOverlay } from "@/components/CallOverlay";
@@ -67,9 +68,20 @@ export default function ChatPage() {
   const [dragOver, setDragOver] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [photoDraft, setPhotoDraft] = useState<{ file: File; url: string; asSnap: boolean } | null>(null);
-  const [videoDraft, setVideoDraft] = useState<{ file: File; url: string; duration: number } | null>(null);
+  const [videoDraft, setVideoDraft] = useState<{
+    file: File;
+    url: string;
+    duration: number;
+    asSnap: boolean;
+  } | null>(null);
   const [viewer, setViewer] = useState<{
     mediaId: string;
+    mediaKey: string;
+    nonce: string;
+    mime?: string;
+  } | null>(null);
+  const [snapView, setSnapView] = useState<{
+    snapId: string;
     mediaKey: string;
     nonce: string;
     mime?: string;
@@ -535,7 +547,7 @@ export default function ChatPage() {
 
   function stageFile(file: File | null, asSnap = false) {
     if (!file) return;
-    if (!asSnap && file.type.startsWith("video/")) {
+    if (file.type.startsWith("video/")) {
       if (file.size > VIDEO_MAX_BYTES) {
         setError(mediaValidationMessage("video_too_large"));
         return;
@@ -543,7 +555,7 @@ export default function ChatPage() {
       const url = URL.createObjectURL(file);
       setVideoDraft((prev) => {
         if (prev) URL.revokeObjectURL(prev.url);
-        return { file, url, duration: 0 };
+        return { file, url, duration: 0, asSnap };
       });
       setError(null);
       return;
@@ -578,7 +590,11 @@ export default function ChatPage() {
       const messageId = crypto.randomUUID();
       await putCipherBlob(messageId, sealed.ciphertext);
       const duration = Math.max(1, Math.round(draft.duration || 1));
-      const preview = JSON.stringify({ mime: validated.mediaType, duration_seconds: duration });
+      const preview = JSON.stringify({
+        mime: validated.mediaType,
+        duration_seconds: duration,
+        ...(draft.asSnap ? { view_once: true } : {}),
+      });
       rememberLocalVideo(messageId, draft.url);
       setVideoDraft(null);
       await saveMessagePlaintext(messageId, preview).catch(() => undefined);
@@ -586,11 +602,11 @@ export default function ChatPage() {
         id: messageId,
         conversation_id: conversationId,
         recipient_device_id: partnerDeviceId,
-        message_type: "media",
+        message_type: draft.asSnap ? "snap" : "media",
         ciphertext: "",
         protocol_version: 1,
         pending_media: {
-          kind: "video",
+          kind: draft.asSnap ? "snap" : "video",
           ciphertext_b64: "",
           blob_id: messageId,
           media_key: encodePublicKey(sealed.mediaKey),
@@ -608,7 +624,7 @@ export default function ChatPage() {
           ciphertext: "",
           created_at: new Date().toISOString(),
           plaintext: preview,
-          message_type: "media",
+          message_type: draft.asSnap ? "snap" : "media",
           delivery: offline ? "queued" : "sending",
         },
         ...prev,
@@ -808,6 +824,34 @@ export default function ChatPage() {
     });
   }
 
+  async function tryOpenSnap(messageId: string, plaintext: string) {
+    try {
+      const parsed = JSON.parse(plaintext) as {
+        media_key?: string;
+        nonce?: string;
+        mime?: string;
+      };
+      if (!parsed.media_key || !parsed.nonce) {
+        setError("This Snap is missing decryption material.");
+        return;
+      }
+      const listed = await api.listSnaps();
+      const hit = listed.snaps?.find((s) => s.message_id === messageId);
+      if (!hit || hit.opened_at || (hit.expires_at && Date.parse(hit.expires_at) <= Date.now())) {
+        setError("This Snap is no longer available.");
+        return;
+      }
+      setSnapView({
+        snapId: hit.snap_id,
+        mediaKey: parsed.media_key,
+        nonce: parsed.nonce,
+        mime: parsed.mime,
+      });
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't open this Snap."));
+    }
+  }
+
   function tryOpenMedia(plaintext: string) {
     try {
       const parsed = JSON.parse(plaintext) as {
@@ -844,6 +888,14 @@ export default function ChatPage() {
         nonce={viewer?.nonce ?? null}
         mimeHint={viewer?.mime}
         onClose={() => setViewer(null)}
+      />
+      <SnapViewer
+        open={Boolean(snapView)}
+        snapId={snapView?.snapId ?? null}
+        mediaKey={snapView?.mediaKey ?? null}
+        nonce={snapView?.nonce ?? null}
+        mimeHint={snapView?.mime}
+        onClose={() => setSnapView(null)}
       />
       <main
         id="main"
@@ -969,7 +1021,16 @@ export default function ChatPage() {
                     ) : body ? (
                       <>
                         <SafeLinkCard text={body} />
-                        {m.plaintext?.includes("media_id") ? (
+                        {m.message_type === "snap" || m.plaintext?.includes("view_once") ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => void tryOpenSnap(m.message_id, m.plaintext!)}
+                            aria-label="Open Snap"
+                          >
+                            Open Snap
+                          </Button>
+                        ) : m.plaintext?.includes("media_id") ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -1139,7 +1200,7 @@ export default function ChatPage() {
               </span>
               <input
                 type="file"
-                accept="image/*"
+                accept="image/*,video/mp4,video/webm,video/quicktime"
                 hidden
                 aria-label="Snap"
                 onChange={(e) => {
@@ -1207,8 +1268,8 @@ export default function ChatPage() {
                 {videoDraft.duration > VIDEO_MAX_SECONDS ? " · too long" : ""}
               </p>
               <div style={{ display: "flex", gap: "0.5rem" }}>
-                <Button type="button" onClick={() => void sendVideoDraft()} aria-label="Send video">
-                  Send video
+                <Button type="button" onClick={() => void sendVideoDraft()} aria-label={videoDraft.asSnap ? "Send Snap" : "Send video"}>
+                  {videoDraft.asSnap ? "Send Snap" : "Send video"}
                 </Button>
                 <Button
                   type="button"

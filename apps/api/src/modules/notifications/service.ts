@@ -24,7 +24,7 @@ export interface MinimalPushPayload {
   message_id?: string;
   call_id?: string;
   /** Privacy-safe category. Never a transcript or audio. */
-  content_hint?: "voice_note";
+  content_hint?: "voice_note" | "snap";
 }
 
 function providerForPlatform(platform: string, explicit?: string) {
@@ -150,7 +150,9 @@ export async function notifyUserDevices(
             ? "Incoming call"
             : payload.content_hint === "voice_note"
               ? "New voice message"
-              : "New message",
+              : payload.content_hint === "snap"
+                ? "New snap"
+                : "New message",
     };
 
     // Worker resolves the provider token from Postgres by token_id.

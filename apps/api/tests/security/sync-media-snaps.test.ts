@@ -349,6 +349,9 @@ test("snap create/open race/replay/expire authorization", async () => {
   );
   assert.equal(unauthorized.res.status, 403);
 
+  const beforeOpen = await api(`/v1/media/${mediaId}/content`, {}, bob.token);
+  assert.equal(beforeOpen.res.status, 403);
+
   const [open1, open2] = await Promise.all([
     api(`/v1/snaps/${snapId}/open`, { method: "POST", body: "{}" }, bob.token),
     api(`/v1/snaps/${snapId}/open`, { method: "POST", body: "{}" }, bob.token),
@@ -360,6 +363,9 @@ test("snap create/open race/replay/expire authorization", async () => {
   const replay = await api(`/v1/snaps/${snapId}/open`, { method: "POST", body: "{}" }, bob.token);
   assert.equal(replay.res.status, 409);
   assert.equal(replay.body.error.code, "SNAP_ALREADY_OPENED");
+
+  const afterOpen = await api(`/v1/media/${mediaId}/content`, {}, bob.token);
+  assert.equal(afterOpen.res.status, 200);
 
   // Expired snap
   const { mediaId: media2 } = await uploadEncrypted(alice.token, "snap", "other");

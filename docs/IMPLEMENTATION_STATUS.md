@@ -8,7 +8,9 @@ Voice notes encrypt on the device before upload (AES-256-GCM media key inside th
 
 Photos are previewed locally, resized in the browser, stripped of JPEG EXIF, encrypted, and queued on that same outbox. A live photo between phone and web was not sent in this session. See `docs/PHOTO_MESSAGING_IMPLEMENTATION_REPORT.md`.
 
-Videos preview locally, then the whole file is encrypted and queued on that outbox. There is no local transcode, trim, or resumable upload. See `docs/VIDEO_IMPLEMENTATION_REPORT.md`.  
+Videos preview locally, then the whole file is encrypted and queued on that outbox. There is no local transcode, trim, or resumable upload. See `docs/VIDEO_IMPLEMENTATION_REPORT.md`.
+
+Snaps are view-once media on that same outbox. The server allows one open, and a partner cannot download the ciphertext before that open. Web and Android show an eight-second viewer after a local decrypt. iOS and a live Snap between devices were not tested. See `docs/SNAPS_IMPLEMENTATION_REPORT.md`.
 **Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
 **Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
 

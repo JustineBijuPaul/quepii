@@ -322,7 +322,7 @@ export async function completeUpload(
   return { media_id: row.id, status: "ready" as const };
 }
 
-async function assertMediaAccess(userId: string, mediaId: string) {
+async function assertMediaAccess(userId: string, mediaId: string, deviceId?: string) {
   const result = await pool.query(
     `SELECT m.*, u.active_connection_id AS requester_connection
      FROM media_objects m
@@ -369,6 +369,24 @@ async function assertMediaAccess(userId: string, mediaId: string) {
       403,
     );
   }
+  if (row.kind === "snap" && !isOwner) {
+    const snap = await pool.query(
+      `SELECT opened_at, opened_by_device_id, expires_at, deleted_at
+       FROM snaps WHERE media_id = $1 AND deleted_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [mediaId],
+    );
+    const opened = snap.rows[0];
+    if (
+      !opened ||
+      !deviceId ||
+      !opened.opened_at ||
+      opened.opened_by_device_id !== deviceId ||
+      opened.expires_at < new Date()
+    ) {
+      throw new AppError(ErrorCodes.SNAP_NOT_AUTHORIZED, "Snap is not open on this device.", 403);
+    }
+  }
   return row;
 }
 
@@ -376,7 +394,7 @@ export async function getMediaDownload(
   auth: { userId: string; deviceId: string },
   mediaId: string,
 ) {
-  const row = await assertMediaAccess(auth.userId, mediaId);
+  const row = await assertMediaAccess(auth.userId, mediaId, auth.deviceId);
   const download = await createDownloadUrl(row.object_key, row.id);
   return {
     media_id: row.id,
@@ -396,7 +414,7 @@ export async function streamMediaContent(
   auth: { userId: string; deviceId: string },
   mediaId: string,
 ) {
-  const row = await assertMediaAccess(auth.userId, mediaId);
+  const row = await assertMediaAccess(auth.userId, mediaId, auth.deviceId);
   const body = await getCiphertextObject(row.object_key);
   return { body, mediaId: row.id };
 }

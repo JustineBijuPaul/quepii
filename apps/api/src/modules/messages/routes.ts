@@ -37,10 +37,15 @@ export async function messageRoutes(app: FastifyInstance) {
         // Minimal push — never includes plaintext body / URL / media.
         if (result.recipient_user_id && result.recipient_user_id !== request.auth!.userId) {
           void notifyUserDevices(result.recipient_user_id, {
-            type: "NEW_MESSAGE",
+            type: body.message_type === "snap" ? "SNAP_RECEIVED" : "NEW_MESSAGE",
             conversation_id: body.conversation_id,
             message_id: result.message_id,
-            content_hint: body.message_type === "voice_note" ? "voice_note" : undefined,
+            content_hint:
+              body.message_type === "voice_note"
+                ? "voice_note"
+                : body.message_type === "snap"
+                  ? "snap"
+                  : undefined,
           });
         }
       }
