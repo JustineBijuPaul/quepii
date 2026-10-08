@@ -11,6 +11,7 @@ import { encryptAndUploadMedia } from "@/lib/media";
 import { getAccessToken } from "@/lib/session";
 import { PrivacyShield } from "@/components/PrivacyShield";
 import { AppShell } from "@/components/AppShell";
+import { notifyIfBackground } from "@/lib/browser-notify";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
 import { AsyncStateView, OfflineBanner } from "@/components/AsyncStateView";
 import { MediaViewer } from "@/components/MediaViewer";
@@ -274,6 +275,7 @@ export default function ChatPage() {
             setMessages((prev) => applyReceipt(prev, String(msg.payload!.message_id), status));
           }
           if (msg.type === "message.new" && msg.payload) {
+            notifyIfBackground("New message");
             setMessages((prev) => applyInboundWsMessage(prev, msg.payload!));
             // Debounced sync for decryption — avoid full pull on every event (Module 89)
             if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
@@ -282,6 +284,7 @@ export default function ChatPage() {
             }, 400);
           }
           if (msg.type === "call.signal" && msg.payload) {
+            if (msg.payload.action === "incoming") notifyIfBackground("Incoming call");
             void callRef.current.handleSignal(msg.payload);
           }
         } catch {

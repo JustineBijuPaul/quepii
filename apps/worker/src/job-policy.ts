@@ -24,6 +24,7 @@ export function isUnsafePushOutboxPayload(item: string): boolean {
     item.includes("QUEPII_PRIVATE") ||
     item.includes("QUEPII_STORAGE_PRIVATE") ||
     item.includes("QUEPII_LOCAL_PRIVATE") ||
-    item.includes("QUEPII_TEST_PRIVATE")
+    item.includes("QUEPII_TEST_PRIVATE") ||
+    item.includes("QUEPII_NOTIFICATION_E2EE_SENTINEL_2026")
   );
 }

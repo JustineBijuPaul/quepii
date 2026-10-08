@@ -28,4 +28,5 @@ test("isUnsafePushOutboxPayload rejects sentinels", () => {
     true,
   );
   assert.equal(isUnsafePushOutboxPayload("QUEPII_PRIVATE_BOUNDARY_26_30_SENTINEL_12345"), true);
+  assert.equal(isUnsafePushOutboxPayload("QUEPII_NOTIFICATION_E2EE_SENTINEL_2026"), true);
 });

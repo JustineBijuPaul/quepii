@@ -13,6 +13,8 @@ Videos preview locally, then the whole file is encrypted and queued on that outb
 Snaps are view-once media on that same outbox. The server allows one open, and a partner cannot download the ciphertext before that open. Web and Android show an eight-second viewer after a local decrypt. iOS and a live Snap between devices were not tested. See `docs/SNAPS_IMPLEMENTATION_REPORT.md`.
 
 The web app now has a shared navigation shell and a separate light theme. Chat, connect, devices, and settings use it. Android and iOS screens were not redrawn. See `docs/UI_IMPLEMENTATION_REPORT.md`.
+
+Push stays on the existing outbox. Bodies are limited to generic labels, and a hidden chat tab can show “New message” or “Incoming call”. Live FCM, APNs, and Web Push delivery are not configured, and the OCI stack does not run the push worker. See `docs/NOTIFICATIONS_IMPLEMENTATION_REPORT.md`.
 **Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
 **Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
 

@@ -156,18 +156,43 @@ export async function sendWebPush(job: PushJob): Promise<PushDeliveryResult> {
   return { ok: false, provider: "webpush", permanent: false, reason: `HTTP_${res.status}` };
 }
 
+const ALLOWED_BODIES = new Set([
+  "New message",
+  "New voice message",
+  "New snap",
+  "Incoming call",
+  "New activity",
+]);
+
+/** Drop anything that is not one of the privacy-safe labels. */
+export function sanitizePushBody(body: string | undefined): string {
+  if (body && ALLOWED_BODIES.has(body)) return body;
+  return "New activity";
+}
+
+/** Map stored provider names and Expo tokens onto one adapter. */
+export function resolvePushProvider(provider: string, token: string): string {
+  if (token.startsWith("ExponentPushToken")) return "expo";
+  const name = provider.toLowerCase();
+  if (name === "web_push" || name === "webpush" || name === "web") return "webpush";
+  if (name === "apns" || name === "ios") return "apns";
+  if (name === "expo") return "expo";
+  return "fcm";
+}
+
 export async function deliverPush(job: PushJob): Promise<PushDeliveryResult> {
-  const provider = (job.provider || "fcm").toLowerCase();
+  const provider = resolvePushProvider(job.provider || "fcm", job.token || "");
   if (!job.token) {
     return { ok: false, provider, permanent: true, reason: "MISSING_TOKEN" };
   }
-  if (provider === "apns" || provider === "ios") return sendApns(job);
-  if (provider === "webpush" || provider === "web") return sendWebPush(job);
-  // expo / fcm / android → FCM path (Expo push tokens need Expo API; treat as FCM when key set)
-  if (provider === "expo") {
-    return sendExpo(job);
-  }
-  return sendFcm(job);
+  const safeJob: PushJob = {
+    ...job,
+    payload: { ...job.payload, body: sanitizePushBody(job.payload.body), title: "Quepii" },
+  };
+  if (provider === "apns") return sendApns(safeJob);
+  if (provider === "webpush") return sendWebPush(safeJob);
+  if (provider === "expo") return sendExpo(safeJob);
+  return sendFcm(safeJob);
 }
 
 async function sendExpo(job: PushJob): Promise<PushDeliveryResult> {

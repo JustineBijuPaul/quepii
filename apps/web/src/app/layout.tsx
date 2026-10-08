@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "@quepii/ui/styles.css";
 import { SessionKeepAlive } from "@/components/SessionKeepAlive";
+import { BrowserPush } from "@/components/BrowserPush";
 
 export const metadata: Metadata = {
   title: "Quepii",
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         {children}
         <SessionKeepAlive />
+        <BrowserPush />
       </body>
     </html>
   );

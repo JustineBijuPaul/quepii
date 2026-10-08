@@ -47,6 +47,7 @@ export default function SettingsPage() {
   const [notif, setNotif] = useState<Notif | null>(null);
   const [pin, setPin] = useState("");
   const [status, setStatus] = useState<string | null>(null);
+  const [browserPerm, setBrowserPerm] = useState("unknown");
   const [displayName, setDisplayName] = useState("");
   const [username, setUsername] = useState("");
   const [avatarMediaId, setAvatarMediaId] = useState<string | null>(null);
@@ -54,6 +55,7 @@ export default function SettingsPage() {
   const [profileBusy, setProfileBusy] = useState(false);
 
   useEffect(() => {
+    setBrowserPerm(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
     if (!getAccessToken()) {
       router.replace("/auth");
       return;
@@ -304,6 +306,27 @@ export default function SettingsPage() {
         {notif ? (
           <div style={{ marginTop: "1.25rem", display: "grid", gap: "0.65rem" }}>
             <h3 style={{ margin: 0 }}>Notification privacy</h3>
+            <p style={{ margin: 0, color: "var(--qp-ink-muted)", fontSize: "0.9rem" }}>
+              Browser notices say “New message” or “Incoming call”. They never include the message. This
+              browser is {browserPerm}.
+            </p>
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                if (typeof Notification === "undefined") return;
+                if (Notification.permission === "denied") {
+                  setStatus("Notifications are blocked in the browser. Allow them in the site settings.");
+                  return;
+                }
+                void Notification.requestPermission().then((result) => {
+                  setBrowserPerm(result);
+                  setStatus(result === "granted" ? "Browser notifications on" : "Browser notifications stayed off");
+                });
+              }}
+            >
+              Enable browser notifications
+            </Button>
             <Button
               variant="ghost"
               onClick={() => patchNotif({ push_enabled: !notif.push_enabled })}
