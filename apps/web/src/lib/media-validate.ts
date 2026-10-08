@@ -69,6 +69,7 @@ export function validateMediaBytes(
     if (bytes.byteLength > VOICE_MAX_BYTES) return { ok: false, reason: "too_large" };
     if (!looksLikeAudio(bytes, mediaType)) return { ok: false, reason: "magic_mismatch" };
   }
+  if (kind === "image" && bytes.byteLength > 20 * 1024 * 1024) return { ok: false, reason: "too_large" };
   if (kind === "image" && bytes.byteLength >= 12) {
     const isJpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
     const isPng = bytes[0] === 0x89 && bytes[1] === 0x50;

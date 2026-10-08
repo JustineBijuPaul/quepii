@@ -14,6 +14,14 @@ test("encryptMedia round-trips and rejects tampering", () => {
   assert.throws(() => decryptMedia(tampered, sealed.mediaKey, sealed.nonce));
 });
 
+test("photo sentinel ciphertext does not contain the plaintext marker", () => {
+  const marker = "QUEPII_PHOTO_E2EE_SENTINEL_2026";
+  const plain = new TextEncoder().encode(marker);
+  const sealed = encryptMedia(plain);
+  assert.equal(new TextDecoder().decode(sealed.ciphertext).includes(marker), false);
+  assert.throws(() => decryptMedia(sealed.ciphertext, randomBytes(32), sealed.nonce));
+});
+
 test("voice sentinel ciphertext does not contain the plaintext marker", () => {
   const marker = "QUEPII_VOICE_E2EE_SENTINEL_2026";
   const plain = new TextEncoder().encode(marker);

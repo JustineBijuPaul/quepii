@@ -49,6 +49,7 @@ import {
 } from "../src/lib/media";
 import { mediaValidationMessage, VOICE_MAX_SECONDS } from "../src/lib/media-validate";
 import { readVoiceCiphertext, writeVoiceCiphertext } from "../src/lib/voice-file";
+import { stripJpegExif } from "../src/lib/photo";
 import {
   messageSendCopy,
   userFacingMessage,
@@ -408,21 +409,7 @@ export default function ChatScreen() {
     }
   }
 
-  async function pickMedia(asSnap = false) {
-    setError(null);
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      setError("Photo library access is needed to attach images.");
-      return;
-    }
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: asSnap
-        ? ImagePicker.MediaTypeOptions.Images
-        : ImagePicker.MediaTypeOptions.All,
-      quality: 0.85,
-    });
-    if (result.canceled || !result.assets[0]) return;
-    const asset = result.assets[0];
+  async function stageAsset(asset: ImagePicker.ImagePickerAsset, asSnap: boolean) {
     const b64 = await FileSystem.readAsStringAsync(asset.uri, {
       encoding: FileSystem.EncodingType.Base64,
     });
@@ -443,6 +430,40 @@ export default function ChatScreen() {
       name: asset.fileName || "attachment",
       asSnap,
     });
+  }
+
+  async function pickMedia(asSnap = false) {
+    setError(null);
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      setError("Photo library access is needed to attach images.");
+      return;
+    }
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: asSnap ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.All,
+      quality: 0.85,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    await stageAsset(result.assets[0], asSnap);
+  }
+
+  async function takePhoto() {
+    setError(null);
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      setError(
+        perm.canAskAgain === false
+          ? "Camera access is blocked. Enable it in Settings."
+          : "Camera access is needed to take a photo.",
+      );
+      return;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.82,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    await stageAsset(result.assets[0], false);
   }
 
   async function sendSticker(key: string) {
@@ -480,6 +501,47 @@ export default function ChatScreen() {
     try {
       const check = validateMediaBytes(previewMeta.bytes, previewMeta.mime);
       if (!check.ok) throw new Error("unsupported");
+      if ((check.kind === "image" || asSnap) && partnerDeviceId) {
+        const bytes = stripJpegExif(previewMeta.bytes);
+        const sealed = encryptMedia(bytes);
+        const messageId = cryptoRandomId();
+        const filePath = await writeVoiceCiphertext(messageId, sealed.ciphertext);
+        const preview = JSON.stringify({
+          mime: check.mediaType,
+          ...(asSnap ? { view_once: true } : {}),
+        });
+        await enqueueEncryptedMobile({
+          id: messageId,
+          conversation_id: conversationId,
+          recipient_device_id: partnerDeviceId,
+          message_type: asSnap ? "snap" : "media",
+          ciphertext: "",
+          protocol_version: 1,
+          pending_media: {
+            kind: asSnap ? "snap" : "image",
+            file_path: filePath,
+            media_key: encodePublicKey(sealed.mediaKey),
+            nonce: encodePublicKey(sealed.nonce),
+            ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+            mime: check.mediaType,
+          },
+        });
+        setMessages((prev) => [
+          {
+            message_id: messageId,
+            ciphertext: "",
+            created_at: new Date().toISOString(),
+            plaintext: preview,
+            message_type: asSnap ? "snap" : "media",
+            delivery: online ? "sending" : "queued",
+          },
+          ...prev,
+        ]);
+        setPreviewMeta(null);
+        setUploadPhase(null);
+        void runOutboxFlush();
+        return;
+      }
       setUploadPhase("UPLOADING");
       const uploaded = await encryptAndUploadMedia(
         previewMeta.bytes,
@@ -1060,6 +1122,14 @@ export default function ChatScreen() {
               accessibilityLabel="Attach file"
             >
               <Text style={styles.iconTxt}>＋</Text>
+            </Pressable>
+            <Pressable
+              style={styles.iconBtn}
+              onPress={() => void takePhoto()}
+              accessibilityRole="button"
+              accessibilityLabel="Take photo"
+            >
+              <Text style={styles.iconTxt}>◉</Text>
             </Pressable>
             <Pressable
               style={styles.iconBtn}

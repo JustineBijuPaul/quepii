@@ -18,6 +18,7 @@ import { parseVoiceNote, VoiceNotePlayer } from "@/components/VoiceNotePlayer";
 import { CallOverlay } from "@/components/CallOverlay";
 import { enqueueEncrypted, requeueFailed, listOutbox } from "@/lib/offline-queue";
 import { mediaValidationMessage, validateMediaBytes, VOICE_MAX_SECONDS } from "@/lib/media-validate";
+import { localPhotoUrl, preparePhotoFile, rememberLocalPhoto } from "@/lib/photo";
 import { ensureOutboxLifecycle, onOutboxFlush, runOutboxFlush } from "@/lib/outbox-controller";
 import {
   applyInboundWsMessage,
@@ -64,6 +65,7 @@ export default function ChatPage() {
   const [reactTarget, setReactTarget] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [photoDraft, setPhotoDraft] = useState<{ file: File; url: string; asSnap: boolean } | null>(null);
   const [viewer, setViewer] = useState<{
     mediaId: string;
     mediaKey: string;
@@ -529,6 +531,84 @@ export default function ChatPage() {
   const RENDER_WINDOW = 120;
   const visibleMessages = [...filteredMessages.slice(0, RENDER_WINDOW)].reverse();
 
+  function stageFile(file: File | null, asSnap = false) {
+    if (!file) return;
+    const image = file.type.startsWith("image/") || asSnap;
+    if (image) {
+      const url = URL.createObjectURL(file);
+      setPhotoDraft((prev) => {
+        if (prev) URL.revokeObjectURL(prev.url);
+        return { file, url, asSnap };
+      });
+      setError(null);
+      return;
+    }
+    void onPickFile(file, asSnap);
+  }
+
+  async function sendPhotoDraft() {
+    if (!photoDraft || !conversationId || !partnerDeviceId) return;
+    const draft = photoDraft;
+    setError(null);
+    try {
+      const prepared = await preparePhotoFile(draft.file);
+      const validated = validateMediaBytes(prepared.bytes, prepared.mime);
+      if (!validated.ok) throw new Error(mediaValidationMessage(validated.reason));
+      const sealed = encryptMedia(prepared.bytes);
+      const messageId = crypto.randomUUID();
+      const kind = draft.asSnap ? "snap" : "image";
+      const preview = JSON.stringify({
+        mime: validated.mediaType,
+        ...(draft.asSnap ? { view_once: true } : {}),
+      });
+      rememberLocalPhoto(messageId, draft.url);
+      setPhotoDraft(null);
+      await saveMessagePlaintext(messageId, preview).catch(() => undefined);
+      await enqueueEncrypted({
+        id: messageId,
+        conversation_id: conversationId,
+        recipient_device_id: partnerDeviceId,
+        message_type: draft.asSnap ? "snap" : "media",
+        ciphertext: "",
+        protocol_version: 1,
+        pending_media: {
+          kind,
+          ciphertext_b64: encodePublicKey(sealed.ciphertext),
+          media_key: encodePublicKey(sealed.mediaKey),
+          nonce: encodePublicKey(sealed.nonce),
+          ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+          mime: validated.mediaType,
+        },
+      });
+      stickToBottomRef.current = true;
+      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+      setMessages((prev) => [
+        {
+          message_id: messageId,
+          ciphertext: "",
+          created_at: new Date().toISOString(),
+          plaintext: preview,
+          message_type: draft.asSnap ? "snap" : "media",
+          delivery: offline ? "queued" : "sending",
+        },
+        ...prev,
+      ]);
+      void runOutboxFlush().then(async () => {
+        const still = await listOutbox();
+        const row = still.find((x) => x.id === messageId);
+        let delivery: UiDelivery = "sent";
+        if (row) {
+          if (row.status === "FAILED") delivery = "failed";
+          else if (row.status === "RETRY_WAIT" || row.status === "SENDING") delivery = "retrying";
+          else delivery = "queued";
+        }
+        setMessages((prev) => prev.map((m) => (m.message_id === messageId ? { ...m, delivery } : m)));
+      });
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't send photo."));
+    }
+  }
+
   async function onPickFile(file: File | null, asSnap = false) {
     if (!file || !conversationId || !partnerDeviceId) return;
     setError(null);
@@ -703,7 +783,7 @@ export default function ChatPage() {
           e.preventDefault();
           setDragOver(false);
           const file = e.dataTransfer.files?.[0] ?? null;
-          if (file) void onPickFile(file, false);
+          if (file) stageFile(file, false);
         }}
       >
         <Panel title={`Chat with ${partnerName}`}>
@@ -780,6 +860,14 @@ export default function ChatPage() {
                       <time dateTime={m.created_at}>{m.created_at}</time>
                       {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
                     </div>
+                    {localPhotoUrl(m.message_id) ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={localPhotoUrl(m.message_id)!}
+                        alt="Photo"
+                        style={{ maxWidth: 240, maxHeight: 240, borderRadius: 8, display: "block" }}
+                      />
+                    ) : null}
                     {parseVoiceNote(m.plaintext, m.message_type) ? (
                       <VoiceNotePlayer
                         messageId={m.message_id}
@@ -936,7 +1024,12 @@ export default function ChatPage() {
               <input
                 type="file"
                 hidden
-                onChange={(e) => onPickFile(e.target.files?.[0] ?? null, false)}
+                accept="image/*,application/pdf,video/mp4,video/webm,video/quicktime"
+                aria-label="Attach file"
+                onChange={(e) => {
+                  stageFile(e.target.files?.[0] ?? null, false);
+                  e.currentTarget.value = "";
+                }}
               />
             </label>
             <label style={{ cursor: "pointer" }}>
@@ -955,7 +1048,35 @@ export default function ChatPage() {
                 type="file"
                 accept="image/*"
                 hidden
-                onChange={(e) => onPickFile(e.target.files?.[0] ?? null, true)}
+                aria-label="Snap"
+                onChange={(e) => {
+                  stageFile(e.target.files?.[0] ?? null, true);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
+            <label style={{ cursor: "pointer" }}>
+              <span
+                style={{
+                  display: "inline-block",
+                  padding: "0.45rem 0.8rem",
+                  borderRadius: 10,
+                  background: "rgba(0,0,0,0.22)",
+                  fontSize: "0.85rem",
+                }}
+              >
+                Take photo
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                hidden
+                aria-label="Take photo"
+                onChange={(e) => {
+                  stageFile(e.target.files?.[0] ?? null, false);
+                  e.currentTarget.value = "";
+                }}
               />
             </label>
             {uploadStatus === "UPLOADING" || uploadStatus === "ENCRYPTING" ? (
@@ -971,6 +1092,28 @@ export default function ChatPage() {
               </Button>
             ) : null}
           </div>
+          {photoDraft ? (
+            <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photoDraft.url} alt="Photo preview" style={{ maxWidth: 240, maxHeight: 240, borderRadius: 8 }} />
+              <div style={{ display: "flex", gap: "0.5rem" }}>
+                <Button type="button" onClick={() => void sendPhotoDraft()} aria-label="Send photo">
+                  Send photo
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="Cancel photo"
+                  onClick={() => {
+                    URL.revokeObjectURL(photoDraft.url);
+                    setPhotoDraft(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : null}
           <div style={{ marginTop: "0.75rem" }}>
             <VoiceRecorder disabled={!ready} onRecorded={sendVoiceBlob} />
           </div>

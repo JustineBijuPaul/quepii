@@ -38,6 +38,16 @@ async function sendEnvelope(env: MobileQueuedEnvelope): Promise<void> {
   });
   if (ready.pending_media?.media_id) {
     await api.linkMessageMedia(env.id, ready.pending_media.media_id).catch(() => undefined);
+    if (ready.pending_media.kind === "snap") {
+      await api
+        .createSnap({
+          message_id: env.id,
+          media_id: ready.pending_media.media_id,
+          conversation_id: env.conversation_id,
+          view_once: true,
+        })
+        .catch(() => undefined);
+    }
   }
   await dropVoiceFile(ready);
 }

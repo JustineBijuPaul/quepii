@@ -19,7 +19,7 @@ export async function prepareQueuedVoice(env: MobileQueuedEnvelope): Promise<Mob
         nonce: decodePublicKey(pending.nonce),
         ciphertextHash: decodePublicKey(pending.ciphertext_hash),
       },
-      "voice_note",
+      pending.kind,
       pending.mime,
       pending.duration_seconds,
     );
@@ -35,7 +35,8 @@ export async function prepareQueuedVoice(env: MobileQueuedEnvelope): Promise<Mob
     media_key: pending.media_key,
     nonce: pending.nonce,
     mime: pending.mime,
-    duration_seconds: pending.duration_seconds,
+    ...(pending.duration_seconds != null ? { duration_seconds: pending.duration_seconds } : {}),
+    ...(pending.kind === "snap" ? { view_once: true } : {}),
   });
 
   let protocol = await getMessagingProtocol();

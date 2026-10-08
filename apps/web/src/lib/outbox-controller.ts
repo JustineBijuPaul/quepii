@@ -41,6 +41,16 @@ async function sendEnvelope(env: QueuedEnvelope): Promise<void> {
   const mediaId = ready.pending_media?.media_id;
   if (mediaId) {
     await api.linkMessageMedia(env.id, mediaId).catch(() => undefined);
+    if (ready.pending_media?.kind === "snap") {
+      await api
+        .createSnap({
+          message_id: env.id,
+          media_id: mediaId,
+          conversation_id: env.conversation_id,
+          view_once: true,
+        })
+        .catch(() => undefined);
+    }
   }
 }
 

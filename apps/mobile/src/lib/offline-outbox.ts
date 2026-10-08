@@ -14,13 +14,13 @@ export type OutboxStatus =
   | "FAILED";
 
 export type PendingVoiceFile = {
-  kind: "voice_note";
+  kind: "voice_note" | "image" | "snap";
   file_path: string;
   media_key: string;
   nonce: string;
   ciphertext_hash: string;
   mime: string;
-  duration_seconds: number;
+  duration_seconds?: number;
   media_id?: string;
 };
 

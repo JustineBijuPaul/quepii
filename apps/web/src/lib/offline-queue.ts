@@ -19,15 +19,15 @@ export type OutboxStatus =
   | "RETRY_WAIT"
   | "FAILED";
 
-/** Encrypted media waiting for upload. Ciphertext only — never raw audio. */
+/** Encrypted media waiting for upload. Ciphertext only — never the photo or audio. */
 export type PendingMedia = {
-  kind: "voice_note";
+  kind: "voice_note" | "image" | "snap";
   ciphertext_b64: string;
   media_key: string;
   nonce: string;
   ciphertext_hash: string;
   mime: string;
-  duration_seconds: number;
+  duration_seconds?: number;
   media_id?: string;
 };
 
