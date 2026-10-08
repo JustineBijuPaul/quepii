@@ -13,6 +13,17 @@ export type OutboxStatus =
   | "RETRY_WAIT"
   | "FAILED";
 
+export type PendingVoiceFile = {
+  kind: "voice_note";
+  file_path: string;
+  media_key: string;
+  nonce: string;
+  ciphertext_hash: string;
+  mime: string;
+  duration_seconds: number;
+  media_id?: string;
+};
+
 export type MobileQueuedEnvelope = {
   id: string;
   conversation_id: string;
@@ -21,6 +32,7 @@ export type MobileQueuedEnvelope = {
   ciphertext: string;
   protocol_header?: string;
   protocol_version: number;
+  pending_media?: PendingVoiceFile;
   created_at: string;
   updated_at: string;
   attempts: number;
@@ -77,6 +89,14 @@ export async function enqueueEncryptedMobile(
 export async function listOutboxMobile(testMode = false): Promise<MobileQueuedEnvelope[]> {
   const all = await loadAll(testMode);
   return all.sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
+export async function replaceOutboxMobile(row: MobileQueuedEnvelope, testMode = false): Promise<void> {
+  const all = await loadAll(testMode);
+  const next = all.some((r) => r.id === row.id)
+    ? all.map((r) => (r.id === row.id ? { ...row, updated_at: new Date().toISOString() } : r))
+    : [...all, { ...row, updated_at: new Date().toISOString() }];
+  await saveAll(next, testMode);
 }
 
 export async function clearOutboxMobile(testMode = false): Promise<void> {
@@ -139,11 +159,14 @@ export async function flushOutboxMobile(
         // drop from queue on success
       } catch {
         failed += 1;
+        const fresh = (await loadAll(testMode)).find((r) => r.id === item.id) ?? attempting;
         next.push({
-          ...attempting,
+          ...fresh,
+          attempts: attempting.attempts,
           status: attempting.attempts >= 8 ? "FAILED" : "RETRY_WAIT",
           next_retry_at: new Date(Date.now() + Math.min(300_000, 30_000 * 2 ** attempting.attempts)).toISOString(),
           last_error_code: "SEND_FAILED",
+          updated_at: new Date().toISOString(),
         });
       }
     }

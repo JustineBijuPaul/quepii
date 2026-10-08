@@ -19,13 +19,20 @@ test("rejects mime/magic mismatch", () => {
 });
 
 test("accepts voice note mime", () => {
-  const r = validateMediaBytes(new Uint8Array([1, 2, 3]), "audio/webm");
+  const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+  const r = validateMediaBytes(bytes, "audio/webm");
   assert.equal(r.ok, true);
   if (r.ok) assert.equal(r.kind, "voice_note");
 });
 
+test("rejects a voice mime that is not an audio container", () => {
+  const r = validateMediaBytes(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]), "audio/webm");
+  assert.equal(r.ok, false);
+});
+
 test("accepts MediaRecorder codec suffix", () => {
-  const r = validateMediaBytes(new Uint8Array([1, 2, 3]), "audio/webm;codecs=opus");
+  const bytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+  const r = validateMediaBytes(bytes, "audio/webm;codecs=opus");
   assert.equal(r.ok, true);
   if (r.ok) {
     assert.equal(r.kind, "voice_note");

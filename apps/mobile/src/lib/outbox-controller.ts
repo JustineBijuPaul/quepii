@@ -5,6 +5,7 @@
 import { api } from "./api";
 import { flushOutboxMobile, listOutboxMobile, type MobileQueuedEnvelope } from "./offline-outbox";
 import { getAccessToken } from "./session";
+import { dropVoiceFile, prepareQueuedVoice } from "./voice-prepare";
 
 export type FlushResult = {
   sent: number;
@@ -17,6 +18,8 @@ type Listener = (result: FlushResult) => void;
 const listeners = new Set<Listener>();
 
 async function sendEnvelope(env: MobileQueuedEnvelope): Promise<void> {
+  const ready = env.pending_media ? await prepareQueuedVoice(env) : env;
+  if (!ready.ciphertext) throw new Error("NETWORK");
   await api.sendMessage({
     conversation_id: env.conversation_id,
     message_id: env.id,
@@ -28,11 +31,15 @@ async function sendEnvelope(env: MobileQueuedEnvelope): Promise<void> {
       | "voice_note"
       | "reaction"
       | "snap",
-    ciphertext: env.ciphertext,
-    protocol_header: env.protocol_header,
-    protocol_version: env.protocol_version,
+    ciphertext: ready.ciphertext,
+    protocol_header: ready.protocol_header,
+    protocol_version: ready.protocol_version,
     idempotency_key: env.id,
   });
+  if (ready.pending_media?.media_id) {
+    await api.linkMessageMedia(env.id, ready.pending_media.media_id).catch(() => undefined);
+  }
+  await dropVoiceFile(ready);
 }
 
 export async function runOutboxFlush(): Promise<FlushResult> {

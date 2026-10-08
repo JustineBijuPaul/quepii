@@ -5,6 +5,7 @@
 import { api } from "./api";
 import { flushOutbox, type QueuedEnvelope } from "./offline-queue";
 import { getAccessToken } from "./session";
+import { prepareQueuedVoice } from "./voice-prepare";
 
 export type FlushResult = {
   sent: number;
@@ -19,6 +20,8 @@ const listeners = new Set<Listener>();
 let wired = false;
 
 async function sendEnvelope(env: QueuedEnvelope): Promise<void> {
+  const ready = env.pending_media ? await prepareQueuedVoice(env) : env;
+  if (!ready.ciphertext) throw new Error("NETWORK");
   await api.sendMessage({
     conversation_id: env.conversation_id,
     message_id: env.id,
@@ -30,11 +33,15 @@ async function sendEnvelope(env: QueuedEnvelope): Promise<void> {
       | "voice_note"
       | "reaction"
       | "snap",
-    ciphertext: env.ciphertext,
-    protocol_header: env.protocol_header,
-    protocol_version: env.protocol_version,
+    ciphertext: ready.ciphertext,
+    protocol_header: ready.protocol_header,
+    protocol_version: ready.protocol_version,
     idempotency_key: env.id,
   });
+  const mediaId = ready.pending_media?.media_id;
+  if (mediaId) {
+    await api.linkMessageMedia(env.id, mediaId).catch(() => undefined);
+  }
 }
 
 export async function runOutboxFlush(): Promise<FlushResult> {

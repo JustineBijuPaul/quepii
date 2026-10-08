@@ -44,6 +44,34 @@ export async function encryptAndUploadMedia(
   };
 }
 
+export async function uploadEncryptedMedia(
+  sealed: {
+    ciphertext: Uint8Array;
+    mediaKey: Uint8Array;
+    nonce: Uint8Array;
+    ciphertextHash: Uint8Array;
+  },
+  kind: MediaKind,
+  mediaType?: string,
+  durationSeconds?: number,
+) {
+  const session = await api.createMediaUploadSession({
+    kind,
+    media_type: mediaType,
+    encrypted_size: sealed.ciphertext.length,
+    ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+    encryption_version: 1,
+    duration_seconds: durationSeconds,
+  });
+  const uploaded = await api.uploadMediaContent(session.media_id, sealed.ciphertext);
+  await api.completeMediaUpload({
+    media_id: session.media_id,
+    encrypted_size: uploaded.encrypted_size,
+    ciphertext_hash: uploaded.ciphertext_hash,
+  });
+  return { mediaId: session.media_id };
+}
+
 export async function downloadAndDecryptMedia(
   mediaId: string,
   mediaKey: Uint8Array,

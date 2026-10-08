@@ -26,6 +26,7 @@ test("rejects unsupported mime", () => {
 
 test("accepts voice note mime", () => {
   const bytes = new Uint8Array(32);
+  bytes.set([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70], 0);
   const r = validateMediaBytes(bytes, "audio/m4a");
   assert.equal(r.ok, true);
   if (r.ok) assert.equal(r.kind, "voice_note");

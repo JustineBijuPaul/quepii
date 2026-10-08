@@ -17,7 +17,7 @@ import { Audio } from "expo-av";
 import * as ImagePicker from "expo-image-picker";
 import * as FileSystem from "expo-file-system";
 import NetInfo from "@react-native-community/netinfo";
-import { decodePublicKey, encodePublicKey } from "@quepii/crypto";
+import { decodePublicKey, encodePublicKey, decryptMedia, encryptMedia } from "@quepii/crypto";
 import { api } from "../src/lib/api";
 import { WS_URL } from "../src/lib/config";
 import {
@@ -47,6 +47,8 @@ import {
   encryptAndUploadMedia,
   validateMediaBytes,
 } from "../src/lib/media";
+import { mediaValidationMessage, VOICE_MAX_SECONDS } from "../src/lib/media-validate";
+import { readVoiceCiphertext, writeVoiceCiphertext } from "../src/lib/voice-file";
 import {
   messageSendCopy,
   userFacingMessage,
@@ -107,6 +109,8 @@ export default function ChatScreen() {
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const recordStartedAt = useRef(0);
+  const sendingVoice = useRef(false);
   const recordTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -549,8 +553,13 @@ export default function ChatScreen() {
       );
       recordingRef.current = recording;
       setRecording(true);
+      recordStartedAt.current = Date.now();
       setRecordSecs(0);
-      recordTimer.current = setInterval(() => setRecordSecs((s) => s + 1), 1000);
+      recordTimer.current = setInterval(() => {
+        const sec = Math.floor((Date.now() - recordStartedAt.current) / 1000);
+        setRecordSecs(sec);
+        if (sec >= VOICE_MAX_SECONDS) void sendRecording();
+      }, 200);
     } catch (err) {
       setError(userFacingMessage(err, "Couldn't start recording."));
     }
@@ -569,10 +578,15 @@ export default function ChatScreen() {
   }
 
   async function sendRecording() {
-    if (!recordingRef.current) return;
+    if (sendingVoice.current) return;
+    if (!recordingRef.current || !conversationId || !partnerDeviceId) return;
+    sendingVoice.current = true;
     if (recordTimer.current) clearInterval(recordTimer.current);
+    const duration = Math.min(
+      VOICE_MAX_SECONDS,
+      Math.max(1, Math.round((Date.now() - recordStartedAt.current) / 1000)),
+    );
     setRecording(false);
-    setUploadPhase("PREPARING");
     try {
       await recordingRef.current.stopAndUnloadAsync();
       const uri = recordingRef.current.getURI();
@@ -582,29 +596,61 @@ export default function ChatScreen() {
         encoding: FileSystem.EncodingType.Base64,
       });
       const bytes = base64ToBytes(b64);
-      // Wipe temporary raw file
       await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
-      setUploadPhase("ENCRYPTING");
-      const uploaded = await encryptAndUploadMedia(
-        bytes,
-        "voice_note",
-        "audio/m4a",
-        Math.max(1, recordSecs),
-      );
-      const envelope = JSON.stringify({
-        media_id: uploaded.mediaId,
-        media_key: encodePublicKey(uploaded.mediaKey),
-        nonce: encodePublicKey(uploaded.nonce),
-        duration_seconds: recordSecs,
+      const validated = validateMediaBytes(bytes, "audio/m4a");
+      if (!validated.ok) throw new Error(mediaValidationMessage(validated.reason));
+      const sealed = encryptMedia(bytes);
+      const messageId = cryptoRandomId();
+      const filePath = await writeVoiceCiphertext(messageId, sealed.ciphertext);
+      const preview = JSON.stringify({
+        mime: "audio/m4a",
+        duration_seconds: duration,
       });
-      setUploadPhase("SENDING");
-      const messageId = await sendEncryptedPayload(envelope, "voice_note");
-      await api.linkMessageMedia(messageId, uploaded.mediaId);
-      setStatus("Voice note sent");
+      await enqueueEncryptedMobile({
+        id: messageId,
+        conversation_id: conversationId,
+        recipient_device_id: partnerDeviceId,
+        message_type: "voice_note",
+        ciphertext: "",
+        protocol_version: 1,
+        pending_media: {
+          kind: "voice_note",
+          file_path: filePath,
+          media_key: encodePublicKey(sealed.mediaKey),
+          nonce: encodePublicKey(sealed.nonce),
+          ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+          mime: "audio/m4a",
+          duration_seconds: duration,
+        },
+      });
+      setMessages((prev) => [
+        {
+          message_id: messageId,
+          ciphertext: "",
+          created_at: new Date().toISOString(),
+          plaintext: preview,
+          message_type: "voice_note",
+          delivery: online ? "sending" : "queued",
+        },
+        ...prev,
+      ]);
       setRecordSecs(0);
-      setUploadPhase(null);
+      sendingVoice.current = false;
+      void runOutboxFlush().then(async () => {
+        const still = await listOutboxMobile();
+        const row = still.find((x) => x.id === messageId);
+        let delivery: UiDelivery = "sent";
+        if (row) {
+          if (row.status === "FAILED") delivery = "failed";
+          else if (row.status === "RETRY_WAIT" || row.status === "SENDING") delivery = "retrying";
+          else delivery = "queued";
+        }
+        setMessages((prev) =>
+          prev.map((m) => (m.message_id === messageId ? { ...m, delivery } : m)),
+        );
+      });
     } catch (err) {
-      setUploadPhase(null);
+      sendingVoice.current = false;
       setError(userFacingMessage(err, "Couldn't send voice note."));
     }
   }
@@ -646,6 +692,39 @@ export default function ChatScreen() {
     return copy.delivery[d] ?? "";
   }
 
+  async function playBytes(plain: Uint8Array, mime: string) {
+    await soundRef.current?.unloadAsync();
+    let binary = "";
+    for (let i = 0; i < plain.length; i++) binary += String.fromCharCode(plain[i]!);
+    const b64 = typeof btoa !== "undefined" ? btoa(binary) : Buffer.from(plain).toString("base64");
+    const { sound } = await Audio.Sound.createAsync({
+      uri: `data:${mime};base64,${b64}`,
+    });
+    soundRef.current = sound;
+    await sound.playAsync();
+    setStatus("Playing voice note");
+  }
+
+  async function playQueuedVoice(messageId: string) {
+    const row = (await listOutboxMobile()).find((item) => item.id === messageId);
+    const pending = row?.pending_media;
+    if (!pending?.file_path) {
+      setError("This voice note isn't ready to play yet.");
+      return;
+    }
+    try {
+      const sealed = await readVoiceCiphertext(pending.file_path);
+      const plain = decryptMedia(
+        sealed,
+        decodePublicKey(pending.media_key),
+        decodePublicKey(pending.nonce),
+      );
+      await playBytes(plain, pending.mime || "audio/m4a");
+    } catch (err) {
+      setError(userFacingMessage(err, "Couldn't open attachment."));
+    }
+  }
+
   async function openEncryptedMedia(plaintext: string, isVoice: boolean) {
     try {
       const parsed = JSON.parse(plaintext) as {
@@ -661,17 +740,7 @@ export default function ChatScreen() {
         decodePublicKey(parsed.nonce),
       );
       if (isVoice || parsed.mime?.startsWith("audio/")) {
-        await soundRef.current?.unloadAsync();
-        let binary = "";
-        for (let i = 0; i < plain.length; i++) binary += String.fromCharCode(plain[i]!);
-        const b64 =
-          typeof btoa !== "undefined" ? btoa(binary) : Buffer.from(plain).toString("base64");
-        const { sound } = await Audio.Sound.createAsync({
-          uri: `data:${parsed.mime ?? "audio/m4a"};base64,${b64}`,
-        });
-        soundRef.current = sound;
-        await sound.playAsync();
-        setStatus("Playing voice note");
+        await playBytes(plain, parsed.mime ?? "audio/m4a");
         return;
       }
       // Images/other: share sheet keeps plaintext off disk persistence path when possible
@@ -728,6 +797,21 @@ export default function ChatScreen() {
         nonce?: string;
         snap_id?: string;
       };
+      if (parsed.duration_seconds != null && !parsed.media_id) {
+        return (
+          <View>
+            <Text style={styles.ink}>Voice note · {parsed.duration_seconds}s</Text>
+            <Pressable
+              style={styles.ctaSmall}
+              onPress={() => void playQueuedVoice(m.message_id)}
+              accessibilityRole="button"
+              accessibilityLabel="Play voice note"
+            >
+              <Text style={styles.ctaText}>Play</Text>
+            </Pressable>
+          </View>
+        );
+      }
       if (parsed.media_id) {
         const isVoice = m.message_type === "voice_note" || parsed.duration_seconds != null;
         const isSnap = m.message_type === "snap" || parsed.view_once;
@@ -946,7 +1030,9 @@ export default function ChatScreen() {
 
           {recording ? (
             <View style={styles.preview}>
-              <Text style={styles.ink}>Recording… {recordSecs}s</Text>
+              <Text style={styles.ink} accessibilityLabel={`Recording ${recordSecs} seconds`}>
+                Recording {Math.floor(recordSecs / 60)}:{String(recordSecs % 60).padStart(2, "0")}
+              </Text>
               <View style={styles.row}>
                 <Pressable style={styles.ghost} onPress={() => void cancelRecording()}>
                   <Text style={[styles.ghostText, { color: colors.danger }]}>Cancel</Text>

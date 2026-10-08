@@ -40,6 +40,7 @@ export async function messageRoutes(app: FastifyInstance) {
             type: "NEW_MESSAGE",
             conversation_id: body.conversation_id,
             message_id: result.message_id,
+            content_hint: body.message_type === "voice_note" ? "voice_note" : undefined,
           });
         }
       }

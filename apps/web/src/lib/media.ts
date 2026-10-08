@@ -57,6 +57,22 @@ export async function encryptAndUploadMedia(
 
   report("ENCRYPTING");
   const sealed = encryptMedia(plaintext);
+  return finishEncryptedUpload(sealed, kind, mediaType, durationSeconds, options);
+}
+
+async function finishEncryptedUpload(
+  sealed: ReturnType<typeof encryptMedia>,
+  kind: MediaKind,
+  mediaType: string | undefined,
+  durationSeconds: number | undefined,
+  options?: {
+    signal?: AbortSignal;
+    onProgress?: (p: MediaUploadProgress) => void;
+  },
+) {
+  const report = (state: MediaUploadState, extra?: Partial<MediaUploadProgress>) => {
+    options?.onProgress?.({ state, ...extra });
+  };
   if (options?.signal?.aborted) {
     report("CANCELLED");
     throw new DOMException("Aborted", "AbortError");
@@ -89,6 +105,16 @@ export async function encryptAndUploadMedia(
     nonce: sealed.nonce,
     ciphertextHash: sealed.ciphertextHash,
   };
+}
+
+/** Upload audio that was already sealed on this device. */
+export async function uploadEncryptedMedia(
+  sealed: ReturnType<typeof encryptMedia>,
+  kind: MediaKind,
+  mediaType?: string,
+  durationSeconds?: number,
+) {
+  return finishEncryptedUpload(sealed, kind, mediaType, durationSeconds);
 }
 
 /** Download ciphertext and decrypt locally — never expose storage credentials. */

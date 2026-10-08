@@ -19,6 +19,18 @@ export type OutboxStatus =
   | "RETRY_WAIT"
   | "FAILED";
 
+/** Encrypted media waiting for upload. Ciphertext only — never raw audio. */
+export type PendingMedia = {
+  kind: "voice_note";
+  ciphertext_b64: string;
+  media_key: string;
+  nonce: string;
+  ciphertext_hash: string;
+  mime: string;
+  duration_seconds: number;
+  media_id?: string;
+};
+
 export type QueuedEnvelope = {
   id: string; // client message_id / idempotency key
   conversation_id: string;
@@ -27,6 +39,7 @@ export type QueuedEnvelope = {
   ciphertext: string;
   protocol_header?: string;
   protocol_version: number;
+  pending_media?: PendingMedia;
   created_at: string;
   updated_at: string;
   attempts: number;
@@ -171,6 +184,10 @@ export async function clearOutbox() {
   } catch {
     /* ignore */
   }
+}
+
+export async function replaceOutbox(row: QueuedEnvelope): Promise<void> {
+  await putRow({ ...row, updated_at: new Date().toISOString() });
 }
 
 export async function markOutboxStatus(

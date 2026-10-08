@@ -2,21 +2,22 @@
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { decodePublicKey, encodePublicKey } from "@quepii/crypto";
+import { decodePublicKey, encodePublicKey, encryptMedia } from "@quepii/crypto";
 import { Button, Panel, TextField } from "@quepii/ui";
 import { api } from "@/lib/api";
 import { encodeBytes, getMessagingProtocol } from "@/lib/keystore";
 import { saveMessagePlaintext, sealLegacyPlaintext } from "@/lib/message-plaintext";
 import { encryptAndUploadMedia } from "@/lib/media";
-import { mediaValidationMessage, validateMediaBytes } from "@/lib/media-validate";
 import { getAccessToken } from "@/lib/session";
 import { PrivacyShield } from "@/components/PrivacyShield";
 import { SafeLinkCard } from "@/components/SafeLinkCard";
 import { AsyncStateView, OfflineBanner } from "@/components/AsyncStateView";
 import { MediaViewer } from "@/components/MediaViewer";
 import { VoiceRecorder } from "@/components/VoiceRecorder";
+import { parseVoiceNote, VoiceNotePlayer } from "@/components/VoiceNotePlayer";
 import { CallOverlay } from "@/components/CallOverlay";
 import { enqueueEncrypted, requeueFailed, listOutbox } from "@/lib/offline-queue";
+import { mediaValidationMessage, validateMediaBytes, VOICE_MAX_SECONDS } from "@/lib/media-validate";
 import { ensureOutboxLifecycle, onOutboxFlush, runOutboxFlush } from "@/lib/outbox-controller";
 import {
   applyInboundWsMessage,
@@ -585,25 +586,63 @@ export default function ChatPage() {
   }
 
   async function sendVoiceBlob(blob: Blob, durationSeconds: number) {
+    if (!conversationId || !partnerDeviceId) throw new Error("Chat is not ready.");
     setError(null);
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    const uploaded = await encryptAndUploadMedia(
-      bytes,
-      "voice_note",
-      blob.type || "audio/webm",
-      durationSeconds,
-      { skipValidate: false },
-    );
-    const envelope = JSON.stringify({
-      media_id: uploaded.mediaId,
-      media_key: encodePublicKey(uploaded.mediaKey),
-      nonce: encodePublicKey(uploaded.nonce),
-      mime: blob.type || "audio/webm",
+    const mime = (blob.type || "audio/webm").split(";")[0] || "audio/webm";
+    const validated = validateMediaBytes(bytes, mime);
+    if (!validated.ok) throw new Error(mediaValidationMessage(validated.reason));
+    if (durationSeconds > VOICE_MAX_SECONDS) throw new Error(mediaValidationMessage("too_long"));
+    const sealed = encryptMedia(bytes);
+    const messageId = crypto.randomUUID();
+    const preview = JSON.stringify({
+      mime: validated.mediaType,
       duration_seconds: durationSeconds,
     });
-    const messageId = await sendEncryptedPayload(envelope, "voice_note");
-    await api.linkMessageMedia(messageId, uploaded.mediaId);
-    setStatus("Encrypted voice note sent");
+    await saveMessagePlaintext(messageId, preview).catch(() => undefined);
+    await enqueueEncrypted({
+      id: messageId,
+      conversation_id: conversationId,
+      recipient_device_id: partnerDeviceId,
+      message_type: "voice_note",
+      ciphertext: "",
+      protocol_version: 1,
+      pending_media: {
+        kind: "voice_note",
+        ciphertext_b64: encodePublicKey(sealed.ciphertext),
+        media_key: encodePublicKey(sealed.mediaKey),
+        nonce: encodePublicKey(sealed.nonce),
+        ciphertext_hash: encodePublicKey(sealed.ciphertextHash),
+        mime: validated.mediaType,
+        duration_seconds: durationSeconds,
+      },
+    });
+    stickToBottomRef.current = true;
+    const offline = typeof navigator !== "undefined" && !navigator.onLine;
+    setMessages((prev) => [
+      {
+        message_id: messageId,
+        ciphertext: "",
+        created_at: new Date().toISOString(),
+        plaintext: preview,
+        message_type: "voice_note",
+        delivery: offline ? "queued" : "sending",
+      },
+      ...prev,
+    ]);
+    void runOutboxFlush().then(async () => {
+      const still = await listOutbox();
+      const row = still.find((x) => x.id === messageId);
+      let delivery: UiDelivery = "sent";
+      if (row) {
+        if (row.status === "FAILED") delivery = "failed";
+        else if (row.status === "RETRY_WAIT" || row.status === "SENDING") delivery = "retrying";
+        else delivery = "queued";
+      }
+      setMessages((prev) =>
+        prev.map((m) => (m.message_id === messageId ? { ...m, delivery } : m)),
+      );
+    });
   }
 
   function tryOpenMedia(plaintext: string) {
@@ -741,7 +780,12 @@ export default function ChatPage() {
                       <time dateTime={m.created_at}>{m.created_at}</time>
                       {m.delivery ? ` · ${deliveryLabel(m.delivery)}` : ""}
                     </div>
-                    {body ? (
+                    {parseVoiceNote(m.plaintext, m.message_type) ? (
+                      <VoiceNotePlayer
+                        messageId={m.message_id}
+                        meta={parseVoiceNote(m.plaintext, m.message_type)!}
+                      />
+                    ) : body ? (
                       <>
                         <SafeLinkCard text={body} />
                         {m.plaintext?.includes("media_id") ? (
