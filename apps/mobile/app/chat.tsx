@@ -600,15 +600,21 @@ export default function ChatScreen() {
     }
   }
 
+  const olderExhausted = useRef(false);
+  const olderLoading = useRef(false);
+
   async function loadOlder() {
-    if (!conversationId) return;
+    if (!conversationId || olderExhausted.current || olderLoading.current) return;
+    olderLoading.current = true;
     setSyncing(true);
     try {
-      const { messages: next } = await syncOlderMessages(conversationId, messagesRef.current);
+      const { messages: next, exhausted } = await syncOlderMessages(conversationId, messagesRef.current);
       setMessages(next);
+      if (exhausted) olderExhausted.current = true;
     } catch (err) {
       setError(userFacingMessage(err, "Couldn't load older messages."));
     } finally {
+      olderLoading.current = false;
       setSyncing(false);
     }
   }
@@ -1029,10 +1035,17 @@ export default function ChatScreen() {
 }
 
 function cryptoRandomId(): string {
-  // React Native / Expo
-  const g = globalThis as { crypto?: { randomUUID?: () => string } };
+  const g = globalThis as {
+    crypto?: { randomUUID?: () => string; getRandomValues?: (bytes: Uint8Array) => Uint8Array };
+  };
   if (g.crypto?.randomUUID) return g.crypto.randomUUID();
-  return `m-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  const bytes = new Uint8Array(16);
+  if (g.crypto?.getRandomValues) g.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function base64ToBytes(b64: string): Uint8Array {

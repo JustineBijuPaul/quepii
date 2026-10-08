@@ -432,27 +432,85 @@ export class X3DHSessionProtocol implements MessagingProtocol {
         throw new Error("CRYPTO_VERIFICATION_FAILED: message counter skip too large");
       }
 
-      let chain = session.recvChainKey;
-      let messageKey = new Uint8Array(32);
-      for (let c = session.recvCounter; c <= header.counter; c++) {
-        const stepped = ratchetNext(chain);
-        chain = stepped.nextChain;
-        messageKey = stepped.messageKey;
-      }
+      const stepped = this.stepChain(session.recvChainKey, session.recvCounter, header.counter);
 
       try {
-        const aes = gcm(messageKey, header.nonce);
-        const plaintext = aes.decrypt(ciphertext);
-        session.recvChainKey = chain;
-        session.recvCounter = header.counter + 1;
-        session.usedRecvCounters = [...session.usedRecvCounters, header.counter].slice(-512);
-        session.state = "ACTIVE";
-        await this.store.saveSession(remoteDeviceId, serializeSession(session));
-        return plaintext;
-      } catch {
-        throw new Error("CRYPTO_VERIFICATION_FAILED: authentication/decryption failed");
+        return await this.openMessage(
+          remoteDeviceId,
+          session,
+          header,
+          ciphertext,
+          stepped.chain,
+          stepped.messageKey,
+        );
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "";
+        // A locally started session uses a different handshake than the peer's
+        // prekey message. Replace it once, from the peer's header, and retry.
+        const replace =
+          header.isPreKey &&
+          (header.hasOpk || Boolean(session.localEphemeralPublic)) &&
+          message.includes("authentication/decryption failed");
+        if (!replace) throw err;
+        const previous = loaded ? new Uint8Array(loaded) : null;
+        const replaced = await this.establishFromPreKeyMessage(remoteDeviceId, header);
+        const again = this.stepChain(replaced.recvChainKey, replaced.recvCounter, header.counter);
+        try {
+          return await this.openMessage(
+            remoteDeviceId,
+            replaced,
+            header,
+            ciphertext,
+            again.chain,
+            again.messageKey,
+          );
+        } catch (err2) {
+          if (previous) await this.store.saveSession(remoteDeviceId, previous);
+          throw err2;
+        }
       }
     });
+  }
+
+  private stepChain(
+    startChain: Uint8Array,
+    fromCounter: number,
+    toCounter: number,
+  ): { chain: Uint8Array; messageKey: Uint8Array } {
+    let chain = startChain;
+    let messageKey = new Uint8Array(32);
+    for (let c = fromCounter; c <= toCounter; c++) {
+      const stepped = ratchetNext(chain);
+      chain = stepped.nextChain;
+      messageKey = stepped.messageKey;
+    }
+    return { chain, messageKey };
+  }
+
+  private async openMessage(
+    remoteDeviceId: string,
+    session: SessionRecord,
+    header: ReturnType<typeof decodeHeader>,
+    ciphertext: Uint8Array,
+    chain: Uint8Array,
+    messageKey: Uint8Array,
+  ): Promise<Uint8Array> {
+    let plaintext: Uint8Array;
+    try {
+      plaintext = gcm(messageKey, header.nonce).decrypt(ciphertext);
+    } catch {
+      throw new Error("CRYPTO_VERIFICATION_FAILED: authentication/decryption failed");
+    }
+    session.recvChainKey = chain;
+    session.recvCounter = header.counter + 1;
+    session.usedRecvCounters = [...session.usedRecvCounters, header.counter].slice(-512);
+    session.state = "ACTIVE";
+    session.localEphemeralPublic = undefined;
+    await this.store.saveSession(remoteDeviceId, serializeSession(session));
+    if (header.hasOpk && header.opkId > 0) {
+      await this.deviceStore.consumeOneTimePreKey(header.opkId);
+    }
+    return plaintext;
   }
 
   private async establishFromPreKeyMessage(
@@ -484,10 +542,6 @@ export class X3DHSessionProtocol implements MessagingProtocol {
       header.ephemeralPublic,
     );
     const keys = deriveResponderChains(dhSecret);
-
-    if (opkPrivate && header.opkId > 0) {
-      await this.deviceStore.consumeOneTimePreKey(header.opkId);
-    }
 
     const record: SessionRecord = {
       state: "ESTABLISHING",

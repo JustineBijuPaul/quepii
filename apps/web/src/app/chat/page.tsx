@@ -58,9 +58,7 @@ export default function ChatPage() {
   const [presence, setPresence] = useState<string>("offline");
   const [typing, setTyping] = useState(false);
   const [wsLabel, setWsLabel] = useState("Connecting…");
-  const [online, setOnline] = useState(
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
+  const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [reactTarget, setReactTarget] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -113,6 +111,7 @@ export default function ChatPage() {
         setError(userFacingMessage(new Error("401 unauthorized")));
       }
     });
+    setOnline(navigator.onLine);
     const onOnline = () => {
       setOnline(true);
       setStatus(messageSendCopy({ offline: false, queued: true }));

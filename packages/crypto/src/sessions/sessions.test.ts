@@ -125,6 +125,52 @@ test("X3DH session: encrypt/decrypt round-trip + replay/tamper rejection", async
   );
 });
 
+test("decrypt recovers when the receiver already started its own session", async () => {
+  const aliceId = generateIdentityKeyPair();
+  const bobId = generateIdentityKeyPair();
+  const aliceSpk = generateSignedPreKey(aliceId.privateKey, 1);
+  const bobSpk = generateSignedPreKey(bobId.privateKey, 1);
+  const bobOtps = generateOneTimePreKeys(1, 30);
+  const aliceDeviceId = "33333333-3333-3333-3333-333333333333";
+  const bobDeviceId = "44444444-4444-4444-4444-444444444444";
+  const alice = new X3DHSessionProtocol(
+    new MemorySessionStore(),
+    makeDeviceStore(aliceId, {
+      signedPreKey: aliceSpk,
+      oneTimePreKeys: new Map(),
+    }),
+  );
+  const bob = new X3DHSessionProtocol(
+    new MemorySessionStore(),
+    makeDeviceStore(bobId, {
+      signedPreKey: bobSpk,
+      oneTimePreKeys: new Map(bobOtps.map((o) => [o.keyId, o])),
+    }),
+  );
+  await bob.processPreKeyBundle({
+    deviceId: aliceDeviceId,
+    identityKey: aliceId.publicKey,
+    signedPreKey: {
+      keyId: aliceSpk.keyId,
+      publicKey: aliceSpk.publicKey,
+      signature: aliceSpk.signature,
+    },
+  });
+  await alice.processPreKeyBundle({
+    deviceId: bobDeviceId,
+    identityKey: bobId.publicKey,
+    signedPreKey: {
+      keyId: bobSpk.keyId,
+      publicKey: bobSpk.publicKey,
+      signature: bobSpk.signature,
+    },
+    oneTimePreKey: { keyId: bobOtps[0]!.keyId, publicKey: bobOtps[0]!.publicKey },
+  });
+  const sealed = await alice.encrypt(bobDeviceId, new TextEncoder().encode("from-alice"));
+  const opened = await bob.decrypt(aliceDeviceId, sealed.ciphertext, sealed.protocolHeader);
+  assert.equal(new TextDecoder().decode(opened), "from-alice");
+});
+
 test("Module 69: concurrent encrypt on same session does not corrupt counters", async () => {
   const aliceId = generateIdentityKeyPair();
   const bobId = generateIdentityKeyPair();

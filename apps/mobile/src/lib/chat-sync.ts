@@ -2,6 +2,7 @@
  * Module 45/50 — Conversation sync for mobile.
  */
 
+import * as FileSystem from "expo-file-system";
 import { api } from "./api";
 import { decodeBytes, getMessagingProtocol } from "./keystore";
 import {
@@ -43,6 +44,29 @@ export function applyInboundWsMessage(
   return upsertByMessageId(existing, [incoming]);
 }
 
+const PLAINTEXT_FILE = "quepii-plaintext.json";
+
+async function readPlaintextCache(): Promise<Record<string, string>> {
+  try {
+    if (!FileSystem.documentDirectory) return {};
+    const path = FileSystem.documentDirectory + PLAINTEXT_FILE;
+    const info = await FileSystem.getInfoAsync(path);
+    if (!info.exists) return {};
+    const parsed = JSON.parse(await FileSystem.readAsStringAsync(path)) as Record<string, string>;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function rememberPlaintext(messageId: string, plaintext: string): Promise<void> {
+  if (!FileSystem.documentDirectory || !messageId || !plaintext) return;
+  const path = FileSystem.documentDirectory + PLAINTEXT_FILE;
+  const cache = await readPlaintextCache();
+  cache[messageId] = plaintext;
+  await FileSystem.writeAsStringAsync(path, JSON.stringify(cache));
+}
+
 async function decryptRow(m: {
   message_id: string;
   ciphertext: string;
@@ -60,6 +84,11 @@ async function decryptRow(m: {
     delivery: "delivered",
     message_type: m.message_type,
   };
+  const cached = (await readPlaintextCache())[m.message_id];
+  if (cached) {
+    row.plaintext = cached;
+    return row;
+  }
   if (m.protocol_header && m.sender_device_id) {
     try {
       const protocol = await getMessagingProtocol();
@@ -69,6 +98,7 @@ async function decryptRow(m: {
         decodeBytes(m.protocol_header),
       );
       row.plaintext = new TextDecoder().decode(plain);
+      void rememberPlaintext(m.message_id, row.plaintext).catch(() => undefined);
       void api.ackMessage(m.message_id, "delivered").catch(() => undefined);
     } catch {
       row.decrypt_error = "CRYPTO_VERIFICATION_FAILED";
@@ -83,7 +113,10 @@ export async function syncLatestMessages(
 ): Promise<{ messages: SyncedChatMessage[]; olderCursor: string | null }> {
   const sync = await api.syncMessages(conversationId);
   const decrypted: SyncedChatMessage[] = [];
-  for (const m of sync.messages ?? []) {
+  const ordered = [...(sync.messages ?? [])].sort((a, b) =>
+    String(a.created_at).localeCompare(String(b.created_at)),
+  );
+  for (const m of ordered) {
     decrypted.push(await decryptRow(m as SyncedChatMessage));
   }
   const merged = upsertByMessageId(existing, decrypted).map((row) => {
@@ -108,7 +141,10 @@ export async function syncOlderMessages(
   if (!cursor) return { messages: existing, exhausted: true };
   const sync = await api.syncMessages(conversationId, cursor);
   const decrypted: SyncedChatMessage[] = [];
-  for (const m of sync.messages ?? []) {
+  const ordered = [...(sync.messages ?? [])].sort((a, b) =>
+    String(a.created_at).localeCompare(String(b.created_at)),
+  );
+  for (const m of ordered) {
     decrypted.push(await decryptRow(m as SyncedChatMessage));
   }
   const merged = upsertByMessageId(existing, decrypted);

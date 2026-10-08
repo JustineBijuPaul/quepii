@@ -56,11 +56,12 @@ rsync -a \
   "$MOBILE_SRC/" "$STAGE/"
 
 # Rewrite workspace deps to local file paths for npm
-python3 - <<PY
+ROOT="$ROOT" STAGE="$STAGE" python3 - <<'PY'
 import json
+import os
 from pathlib import Path
-root = Path("$ROOT")
-stage = Path("$STAGE")
+root = Path(os.environ["ROOT"])
+stage = Path(os.environ["STAGE"])
 pkg = json.loads((stage / "package.json").read_text())
 pkg["name"] = "quepii-mobile"
 pkg["dependencies"]["@quepii/types"] = "file:./vendor/types"

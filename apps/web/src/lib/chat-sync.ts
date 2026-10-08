@@ -88,7 +88,10 @@ export async function syncLatestMessages(
 ): Promise<{ messages: SyncedChatMessage[]; olderCursor: string | null }> {
   const sync = await api.syncMessages(conversationId);
   const decrypted: SyncedChatMessage[] = [];
-  for (const m of sync.messages ?? []) {
+  const ordered = [...(sync.messages ?? [])].sort((a, b) =>
+    String(a.created_at).localeCompare(String(b.created_at)),
+  );
+  for (const m of ordered) {
     decrypted.push(await decryptRow(m));
   }
   const merged = upsertByMessageId(existing, decrypted).map((row) => {
@@ -118,7 +121,10 @@ export async function syncOlderMessages(
   }
   const sync = await api.syncMessages(conversationId, cursor);
   const decrypted: SyncedChatMessage[] = [];
-  for (const m of sync.messages ?? []) {
+  const ordered = [...(sync.messages ?? [])].sort((a, b) =>
+    String(a.created_at).localeCompare(String(b.created_at)),
+  );
+  for (const m of ordered) {
     decrypted.push(await decryptRow(m));
   }
   const merged = upsertByMessageId(existing, decrypted);
