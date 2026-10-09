@@ -2,8 +2,8 @@ import { radius, space } from "@quepii/tokens";
 
 /** Conversation palette from the mobile reference. Shared accent stays in @quepii/tokens. */
 export const chatDark = {
-  bg: "#3f2416",
-  bar: "#4a2c1c",
+  bg: "#2c1810",
+  bar: "#3f2416",
   bubble: "#c4b5a4",
   bubbleInk: "#1c140e",
   icon: "#f7f4ef",

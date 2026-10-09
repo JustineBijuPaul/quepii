@@ -113,9 +113,9 @@ export function Panel({
         <h2
           style={{
             margin: "0 0 1rem",
-            fontFamily: "var(--qp-font-display)",
-            fontWeight: 550,
-            fontSize: "1.6rem",
+            fontFamily: "var(--qp-font-body)",
+            fontWeight: 650,
+            fontSize: "1.15rem",
           }}
         >
           {title}
