@@ -1,6 +1,8 @@
 # Quepii — Implementation Status
 
-**Updated:** 2026-10-08
+**Updated:** 2026-10-09
+
+**Current go-live verdict:** full production is **NOT READY**. A controlled beta is **READY WITH CONDITIONS**. The evidence is `docs/PRODUCTION_READINESS_MASTER_AUDIT.md` (`dev` @ `35930c0`). Older “READY WITH CONDITIONS” lines in this file and in the 2026-10-02 audits are historical.
 
 Web sign-in now keeps a short-lived access token and an HttpOnly refresh cookie (30-day absolute lifetime, 14-day idle cutoff). Closing the browser does not end the device or its encryption keys. See `docs/WEB_LONG_SESSION_IMPLEMENTATION_REPORT.md`.
 
@@ -15,8 +17,9 @@ Snaps are view-once media on that same outbox. The server allows one open, and a
 The web app now has a shared navigation shell and a separate light theme. Chat, connect, devices, and settings use it. Android and iOS screens were not redrawn. See `docs/UI_IMPLEMENTATION_REPORT.md`.
 
 Push stays on the existing outbox. Bodies are limited to generic labels, and a hidden chat tab can show “New message” or “Incoming call”. Live FCM, APNs, and Web Push delivery are not configured, and the OCI stack does not run the push worker. See `docs/NOTIFICATIONS_IMPLEMENTATION_REPORT.md`.
+
 **Scope focus:** Modules 01–100 (Foundation → Final Production Audit)  
-**Production status:** READY WITH CONDITIONS — see `docs/FINAL_AUDIT_REPORT.md`, `docs/MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_REPORT.md`
+**Production status:** NOT READY for public launch. Controlled beta only, with the conditions in `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`. The 2026-10-02 matrix in `docs/FINAL_AUDIT_REPORT.md` is not the current verdict.
 
 > Full 01–100 status matrix (IMPLEMENTED / PARTIAL / BLOCKED / NOT VERIFIED): **`docs/FINAL_AUDIT_REPORT.md` §2**.
 
@@ -35,7 +38,7 @@ quepii/
 └── docs/             product + security normative specs
 ```
 
-**Stack:** pnpm + Turborepo, Node 22 TypeScript, PostgreSQL 16, Redis 7, S3-compatible (MinIO).
+**Stack:** pnpm + Turborepo, Node 22 TypeScript, PostgreSQL 16, Redis 7. The live OCI compose stores media on a local volume (`MEDIA_STORAGE=local`). S3 settings in that file are unused placeholders.
 
 ---
 

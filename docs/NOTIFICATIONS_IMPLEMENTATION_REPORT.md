@@ -1,5 +1,8 @@
 # Quepii notifications implementation report
 
+**Updated:** 2026-10-09  
+**Product go-live:** NOT READY. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
+
 The existing outbox, preference check, dedup, and provider adapters stay the canonical system. This pass stops Web Push and Expo tokens from being sent as FCM, strips any non-generic body before a provider send, and shows a generic browser notice when the chat tab is hidden.
 
 ```text

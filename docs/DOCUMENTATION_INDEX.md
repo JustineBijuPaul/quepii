@@ -3,7 +3,16 @@
 **Title:** Documentation index  
 **Purpose:** Navigate architecture, security, operations, and product docs that match the repository.  
 **Scope:** All normative and implementation docs under `docs/` and root specs.  
-**Last reviewed:** 2026-10-01  
+**Last reviewed:** 2026-10-09
+
+## Current status
+
+| Document | Notes |
+| -------- | ----- |
+| [PRODUCTION_READINESS_MASTER_AUDIT.md](./PRODUCTION_READINESS_MASTER_AUDIT.md) | **Current go-live verdict (2026-10-09): full production NOT READY** |
+| [IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md) | Living module notes; verdict follows the master audit |
+
+Older audits (`FINAL_AUDIT_REPORT.md`, `MODULE_100_FINAL_PRODUCTION_AUDIT.md`, `PRODUCTION_READINESS_ASSESSMENT.md`, root `PRODUCTION_READINESS_REPORT.md`) keep their original dates and test counts. They are not the current verdict.  
 **Source of truth:** this file + linked documents  
 **Implementation status:** Living index — update when docs are added  
 **Known limitations:** Some OCI/IaC details remain UNKNOWN pending committed Terraform.

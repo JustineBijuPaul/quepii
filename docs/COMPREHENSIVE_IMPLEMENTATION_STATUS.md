@@ -1,5 +1,7 @@
 # Quepii Comprehensive Implementation Status
 
+> **2026-10-09:** This audit is historical (commit `1e734bd`, 2026-10-02). Push adapters, WebRTC client code, and a web shell now exist. Go-live status is in `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`: full production **NOT READY**. Double Ratchet remains **BLOCKED**.
+
 | Field | Value |
 | ----- | ----- |
 | **Audit Date** | 2026-10-02 (UTC) |

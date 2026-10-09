@@ -1,5 +1,7 @@
 # Quepii Production Readiness Assessment
 
+**Superseded for go-live by** `docs/PRODUCTION_READINESS_MASTER_AUDIT.md` (2026-10-09). This file remains the 2026-10-02 assessment.
+
 **Audit type:** Evidence-based go-live assessment (no feature implementation)  
 **Auditor date:** 2026-10-02  
 **Repository:** `/home/linxcapture/Shared/Desktop/projects/quepii`  

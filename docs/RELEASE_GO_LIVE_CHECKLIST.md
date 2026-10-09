@@ -3,7 +3,8 @@
 **Title:** Production go-live gate  
 **Purpose:** Evidence-backed checklist before exposing Quepii to production users.  
 **Scope:** Module 41  
-**Last reviewed:** 2026-10-01  
+**Last reviewed:** 2026-10-09  
+**Current gate:** NOT READY for public launch. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`. Rows below were not re-executed on 2026-10-09.  
 **Source of truth:** repository + ops evidence  
 **Implementation status:** Living checklist  
 **Known limitations:** Live OCI items marked NOT VERIFIED until IaC/ops evidence attached.

@@ -1,7 +1,9 @@
 # Quepii — Production Readiness Report
 
+**Current verdict (2026-10-09):** full production **NOT READY**. Controlled beta **READY WITH CONDITIONS**. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md` (`dev` @ `35930c0`). The sections below are the 2026-10-02 local evidence and are not a new test run.
+
 **Date:** 2026-10-02  
-**Verdict:** **READY WITH CONDITIONS**  
+**Verdict at that date:** **READY WITH CONDITIONS**  
 **Commit:** `f7fc2b1437d2655bdd40cae6c05c9d5f4dc19e18` (+ Modules 98–100 hardening)
 
 Authoritative detail:

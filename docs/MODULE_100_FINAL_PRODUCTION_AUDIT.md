@@ -4,7 +4,9 @@
 **Commit (base):** `f7fc2b1437d2655bdd40cae6c05c9d5f4dc19e18`  
 **Audit date:** 2026-10-02  
 **Environment:** LOCAL (API + Postgres + Redis); OCI/PRODUCTION **NOT VERIFIED**  
-**Overall status:** READY WITH CONDITIONS  
+**Overall status (2026-10-02, historical):** READY WITH CONDITIONS
+
+**Superseded for go-live by** `docs/PRODUCTION_READINESS_MASTER_AUDIT.md` (2026-10-09): full production **NOT READY**.  
 
 Authoritative companions:
 
@@ -53,4 +55,4 @@ Full Double Ratchet remains **BLOCKED**. Device/browser/push/WebRTC media produc
 
 ## Final readiness
 
-**READY WITH CONDITIONS** — see conditions in `PRODUCTION_READINESS_REPORT.md`.
+**Historical (2026-10-02):** READY WITH CONDITIONS. **Current:** NOT READY — `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.

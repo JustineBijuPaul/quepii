@@ -1,5 +1,8 @@
 # Quepii UI/UX implementation report
 
+**Updated:** 2026-10-09  
+**Product go-live:** NOT READY. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
+
 This pass adds a signed-in web shell and a real light theme on top of the existing dark palette. Messaging, encryption, snaps, voice, and calls were not reimplemented.
 
 ```text

@@ -8,7 +8,7 @@
 
 ## Executive Summary
 
-Modules 41–42 consolidate evidence from Modules 01–40 into a production go-live gate and a full-system final audit. Automated security suite is **64/64 pass**, local backup restore revalidated (`RESTORE_OK`), and production smoke scripts ship. **Live OCI infrastructure remains NOT VERIFIED** (empty Terraform). Overall production status: **READY WITH CONDITIONS** (see blockers).
+Modules 41–42 consolidate evidence from Modules 01–40 into a production go-live gate and a full-system final audit. The 2026-10-02 local security suite was **64/64 pass** and a local backup restore reported `RESTORE_OK`. That run is historical. Terraform modules now exist and default to off; they are not applied. **Current production status: NOT READY** (`docs/PRODUCTION_READINESS_MASTER_AUDIT.md`, 2026-10-09).
 
 ---
 
@@ -59,7 +59,7 @@ Final sentinel: `QUEPII_FINAL_AUDIT_PRIVATE_SENTINEL_42_12345`
 
 ## Production status
 
-**READY WITH CONDITIONS** — application security controls and local DR evidence are strong; **production OCI, managed backups, alerts, Vault, email transport, and admin MFA** must be completed or explicitly risk-accepted before broad user launch.
+**Historical:** READY WITH CONDITIONS on local evidence. **Current:** NOT READY. Application controls were strong in the 2026-10-02 run; OCI, managed backups, alerts, Vault, email transport, and admin MFA were already open. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
 
 ### Blocking until resolved or accepted
 

@@ -9,8 +9,8 @@
 | Options | `@signalapp/libsignal-client` (native bindings); `@privacyresearch/libsignal-protocol-typescript`; platform native Signal SDKs |
 | Security | Prefer maintained Signal official bindings; avoid unmaintained forks |
 | Privacy | Library must keep private keys local |
-| Recommended default | Proceed with `@quepii/crypto` abstractions + interim AEAD seal for **non-production** envelope/pipeline tests; integrate official libsignal after license/maintenance review |
-| Decision | **PENDING Gate 1** — scaffolding only |
+| Recommended default | Keep shipping `@quepii/crypto` v1 (X3DH + symmetric ratchet). Do not claim Signal Double Ratchet. Integrate an official libsignal-compatible library only after Gate 1. |
+| Decision | **PENDING Gate 1** — v1 is in the product; full Double Ratchet is BLOCKED |
 
 ## OD-002 — Primary authentication method for v1
 

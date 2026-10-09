@@ -1,7 +1,8 @@
 # Voice notes — implementation report
 
-**Updated:** 2026-10-08  
-**Status:** PARTIAL
+**Updated:** 2026-10-09  
+**Status:** PARTIAL  
+**Product go-live:** NOT READY. This report covers voice notes only. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
 
 ## What exists
 

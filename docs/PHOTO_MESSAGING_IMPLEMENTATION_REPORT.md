@@ -1,7 +1,8 @@
 # Photo messaging — implementation report
 
-**Updated:** 2026-10-08  
-**Status:** PARTIAL
+**Updated:** 2026-10-09  
+**Status:** PARTIAL  
+**Product go-live:** NOT READY. This report covers photos only. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
 
 Photos already used `encryptMedia` (AES-256-GCM) before upload. This pass adds a local preview, browser resize to 2048px JPEG, JPEG EXIF removal, and the same message outbox used by voice notes. The server still stores ciphertext only. No server thumbnail, OCR, or resize was added.
 

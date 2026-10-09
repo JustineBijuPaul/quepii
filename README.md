@@ -4,6 +4,8 @@ Privacy-first, end-to-end encrypted, two-person communication for Android, iOS, 
 
 A Quepii account can have **exactly one active connected partner**. Clients encrypt private content; the backend authenticates, authorizes, routes, and stores ciphertext and minimal metadata.
 
+**Launch status (2026-10-09):** not ready for a public launch. A small trusted beta is possible with stated limits. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`. Shipping crypto is X3DH plus a symmetric ratchet. Full Double Ratchet is not implemented. The live server stores media on a local disk, not a managed object store.
+
 ## Architecture
 
 ```text
@@ -16,7 +18,7 @@ Quepii API (REST + WebSocket)
             │
    ┌────────┼────────┐
    ▼        ▼        ▼
-PostgreSQL Redis   Object storage (encrypted blobs)
+PostgreSQL Redis   Media volume (ciphertext; live OCI uses local disk)
 ```
 
 See `docs/ARCHITECTURE.md` and the normative specs under `docs/`.

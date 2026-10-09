@@ -1,5 +1,7 @@
 # Quepii Feature-Level Implementation Status
 
+> **2026-10-09:** Historical gap list (2026-10-02). Several rows are stale: offline flush, push adapters, and client WebRTC have since been wired. They are still not production-verified. Current verdict: `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
+
 | Field | Value |
 | ----- | ----- |
 | **Audit Commit** | `1e734bde97ea8b864bb197c301a8cf1ff49668ef` |

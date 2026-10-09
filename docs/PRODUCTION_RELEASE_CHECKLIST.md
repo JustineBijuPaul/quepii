@@ -1,6 +1,6 @@
 # Production Release Checklist (Modules 98–100)
 
-**Readiness classification:** READY WITH CONDITIONS — see `PRODUCTION_READINESS_REPORT.md`.
+**Readiness classification (current):** NOT READY for public launch. Controlled beta only. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`. The checkboxes below record the 2026-10-02 local run, not a 2026-10-09 re-run.
 
 ## Must pass before unqualified READY
 

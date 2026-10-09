@@ -1,6 +1,7 @@
 # Snap implementation report
 
-**Updated:** 2026-10-08
+**Updated:** 2026-10-09  
+**Product go-live:** NOT READY. This report covers snaps only. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
 
 ## What works in code
 

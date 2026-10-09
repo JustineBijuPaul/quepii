@@ -5,7 +5,9 @@
 **Scope:** Full repository as of 2026-10-02  
 **Commit:** `f7fc2b1437d2655bdd40cae6c05c9d5f4dc19e18` (+ Modules 98–100 hardening uncommitted at audit time)  
 **Environment:** LOCAL  
-**PRODUCTION STATUS:** READY WITH CONDITIONS  
+**PRODUCTION STATUS (2026-10-02, historical):** READY WITH CONDITIONS
+
+**Current go-live status:** **NOT READY** — `docs/PRODUCTION_READINESS_MASTER_AUDIT.md` (2026-10-09, `dev` @ `35930c0`). Do not treat the matrix below as today’s verdict.  
 
 Known limitations: no external penetration test; OCI/production inventory NOT VERIFIED; Double Ratchet BLOCKED.
 
@@ -154,6 +156,6 @@ See `docs/FINAL_FINDINGS_REGISTER.md`.
 
 ## 6. Final readiness
 
-**READY WITH CONDITIONS**
+**Historical (2026-10-02):** READY WITH CONDITIONS. **Current:** NOT READY — `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
 
 Conditions are production/infrastructure and cryptographic completeness gates, not marketing waivers.
