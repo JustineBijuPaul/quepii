@@ -1,4 +1,4 @@
-import { randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import argon2 from "argon2";
 import { AppError, ErrorCodes, newId, normalizeEmail } from "@quepii/shared";
 import type {
@@ -24,6 +24,28 @@ import { recordSecurityEvent } from "../security/events.js";
 
 const GENERIC_PASSWORD_RESET_MESSAGE =
   "If an account matches the information provided, recovery instructions will be sent.";
+
+const LOGIN_LOCK_MAX = 8;
+const LOGIN_LOCK_SECONDS = 900;
+
+function loginLockKey(email: string) {
+  const digest = createHash("sha256").update(email).digest("hex");
+  return `auth:lock:${digest}`;
+}
+
+async function assertLoginAllowed(email: string) {
+  const key = loginLockKey(email);
+  const count = Number((await redis.get(key)) ?? 0);
+  if (count >= LOGIN_LOCK_MAX) {
+    throw new AppError(ErrorCodes.RATE_LIMITED, "Too many attempts. Try again later.", 429);
+  }
+  return key;
+}
+
+async function recordLoginFailure(key: string) {
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, LOGIN_LOCK_SECONDS);
+}
 
 async function rateLimitPasswordReset(key: string, max = env.PASSWORD_RESET_RATE_LIMIT_MAX): Promise<boolean> {
   const windowSec = Math.max(1, Math.ceil(env.PASSWORD_RESET_RATE_LIMIT_WINDOW_MS / 1000));
@@ -230,6 +252,7 @@ export async function loginUser(
   meta: { ip?: string; userAgent?: string },
 ) {
   const email = normalizeEmail(input.email);
+  const lockKey = await assertLoginAllowed(email);
   const result = await pool.query(
     `SELECT * FROM users WHERE email_normalized = $1 AND deleted_at IS NULL AND status = 'active'`,
     [email],
@@ -237,13 +260,18 @@ export async function loginUser(
   const user = result.rows[0];
   // Uniform failure for missing user / bad password (enumeration resistance).
   const invalid = new AppError(ErrorCodes.UNAUTHORIZED, "Invalid credentials.", 401);
-  if (!user?.password_hash) throw invalid;
+  if (!user?.password_hash) {
+    await recordLoginFailure(lockKey);
+    throw invalid;
+  }
 
   const ok = await argon2.verify(user.password_hash, input.password);
   if (!ok) {
+    await recordLoginFailure(lockKey);
     await recordSecurityEvent(user.id, null, "auth.login_failed", {});
     throw invalid;
   }
+  await redis.del(lockKey);
 
   if (env.REQUIRE_EMAIL_VERIFICATION && !user.email_verified_at) {
     throw new AppError(

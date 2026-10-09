@@ -562,4 +562,4 @@ Work landed on the live VM and in this repo. Items not listed here stay as score
 | 70 Crypto | `docs/CRYPTO_V1_ACCEPTANCE.md` records X3DH plus the symmetric ratchet as the shipping protocol. | Double Ratchet stays BLOCKED. No custom ratchet was added. |
 | Redis | Eviction is `volatile-ttl`, so keys without a TTL are not dropped to free memory. | The 64mb cap can still reject writes when memory is full. |
 
-Public beta and full production stay **NOT READY**.
+Public beta and full production stay **NOT READY**. A request to mark every module 100% does not change that. Double Ratchet, OCI Vault, private networking, live push providers, a two-network call, branch protection, iOS, and a phone-to-web pass still need a reviewed library, cloud credentials, or a device. Login now locks an email hash for 15 minutes after 8 failures. SMTP delivery uses Nodemailer when `EMAIL_DELIVERY_MODE=smtp` and `EMAIL_SMTP_URL` are set; neither is set on the server, so mail is still not delivered.

@@ -49,10 +49,20 @@ export async function sendEmail(message: EmailMessage): Promise<EmailDeliveryRes
     return { accepted: true, mode, provider_delivery: false };
   }
 
-  // smtp reserved — not wired to a transport library yet.
-  // Fail closed rather than pretend delivery succeeded.
   if (!env.EMAIL_SMTP_URL) {
     return { accepted: false, mode, provider_delivery: false };
   }
-  return { accepted: false, mode, provider_delivery: false };
+  const { createTransport } = await import("nodemailer");
+  const transport = createTransport(env.EMAIL_SMTP_URL);
+  const info = await transport.sendMail({
+    from,
+    to: message.to,
+    subject: message.subject,
+    text: message.text,
+  });
+  return {
+    accepted: Boolean(info.accepted?.length),
+    mode,
+    provider_delivery: Boolean(info.accepted?.length),
+  };
 }
