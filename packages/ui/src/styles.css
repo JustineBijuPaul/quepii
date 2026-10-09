@@ -1,54 +1,56 @@
-/* Keep in sync with @quepii/tokens (Module 90). Dark theme is the only shipped palette. */
+/* Product palette. JS tokens in @quepii/tokens keep the older brand green for tests. */
 :root {
-  --qp-bg-0: #0f1419;
-  --qp-bg-1: #1a222c;
-  --qp-bg-2: #243040;
-  --qp-ink: #f2efe8;
-  --qp-ink-muted: #a8b0b8;
-  --qp-accent: #3ecf8e;
-  --qp-accent-dim: #2a9d6a;
-  --qp-accent-ink: #06140d;
-  --qp-danger: #e85d5d;
-  --qp-warn: #e0a354;
+  --qp-bg-0: #3f2416;
+  --qp-bg-1: #4a2c1c;
+  --qp-bg-2: #5c3a28;
+  --qp-ink: #f7f4ef;
+  --qp-ink-muted: #e7d7c8;
+  --qp-accent: #c4b5a4;
+  --qp-accent-dim: #b3a394;
+  --qp-accent-ink: #1c140e;
+  --qp-danger: #ffb4b4;
+  --qp-warn: #f0d7a4;
   --qp-success: #3ecf8e;
-  --qp-info: #6eb6ff;
-  --qp-border: rgba(255, 255, 255, 0.12);
-  --qp-surface: rgba(255, 255, 255, 0.04);
-  --qp-radius: 14px;
-  --qp-font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --qp-info: #d5dde6;
+  --qp-border: rgba(255, 255, 255, 0.28);
+  --qp-surface: #c4b5a4;
+  --qp-on-surface: #1c140e;
+  --qp-radius: 8px;
+  --qp-font-display: "Figtree", "Segoe UI", sans-serif;
   --qp-font-body: "Figtree", "Segoe UI", sans-serif;
   --qp-space-1: 0.25rem;
   --qp-space-2: 0.5rem;
-  --qp-space-3: 1rem;
-  --qp-space-4: 1.5rem;
-  --qp-space-5: 1.5rem;
-  --qp-space-6: 2rem;
+  --qp-space-3: 0.75rem;
+  --qp-space-4: 1rem;
+  --qp-space-5: 1.25rem;
+  --qp-space-6: 1.75rem;
   --qp-motion-fast: 140ms;
   --qp-motion-normal: 220ms;
-  --qp-shadow-card: 0 8px 24px rgba(0, 0, 0, 0.18);
-  --qp-message-out: #1c4a34;
-  --qp-message-in: rgba(255, 255, 255, 0.06);
+  --qp-shadow-card: none;
+  --qp-message-out: #c4b5a4;
+  --qp-message-in: #c4b5a4;
   color-scheme: dark;
 }
 
 html[data-theme="light"] {
-  --qp-bg-0: #f4f0e8;
-  --qp-bg-1: #fffdf8;
-  --qp-bg-2: #e7e1d6;
-  --qp-ink: #1c1915;
-  --qp-ink-muted: #5e584f;
-  --qp-accent: #1f7a4d;
-  --qp-accent-dim: #16633e;
-  --qp-accent-ink: #f7f4ee;
+  --qp-bg-0: #ffffff;
+  --qp-bg-1: #ffffff;
+  --qp-bg-2: #f3f5f8;
+  --qp-ink: #111111;
+  --qp-ink-muted: #3d4450;
+  --qp-accent: #1a1d22;
+  --qp-accent-dim: #111111;
+  --qp-accent-ink: #ffffff;
   --qp-danger: #9f2d2d;
   --qp-warn: #8a5a12;
   --qp-success: #1f7a4d;
   --qp-info: #1d4e89;
-  --qp-border: rgba(28, 25, 21, 0.12);
-  --qp-surface: rgba(28, 25, 21, 0.04);
-  --qp-message-out: #d7efe3;
-  --qp-message-in: #fffdf8;
-  --qp-shadow-card: 0 8px 24px rgba(28, 25, 21, 0.08);
+  --qp-border: rgba(0, 0, 0, 0.18);
+  --qp-surface: #d5dde6;
+  --qp-on-surface: #1a1d22;
+  --qp-message-out: #d5dde6;
+  --qp-message-in: #d5dde6;
+  --qp-shadow-card: none;
   color-scheme: light;
 }
 
@@ -64,10 +66,37 @@ body {
   background: var(--qp-bg-0);
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: color-mix(in srgb, var(--qp-on-surface) 62%, transparent);
+}
+
 .qp-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
+}
+
+.qp-shell:has(.qp-chat) {
+  height: 100dvh;
+  overflow: hidden;
+  background: #3f2416;
+}
+
+html[data-theme="light"] .qp-shell:has(.qp-chat) {
+  background: #ffffff;
+}
+
+.qp-shell:has(.qp-chat) .qp-nav {
+  background: #4a2c1c;
+  color: #f7f4ef;
+}
+
+html[data-theme="light"] .qp-shell:has(.qp-chat) .qp-nav,
+html[data-theme="light"] .qp-shell:has(.qp-chat) .qp-nav a {
+  background: #ffffff;
+  color: #111111;
 }
 
 .qp-nav {
@@ -113,6 +142,15 @@ body {
   display: flex;
   justify-content: center;
   padding: 1rem;
+  min-height: 0;
+}
+
+.qp-shell-main--chat {
+  padding: 0;
+  justify-content: stretch;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
 }
 
 .qp-theme-toggle {
@@ -156,6 +194,224 @@ body {
 
 .qp-skip-link:focus {
   left: 0;
+}
+
+/* Conversation chrome — reference palette. Text contrast is darker than the empty placeholder bubbles. */
+.qp-chat {
+  --qp-chat-canvas: #3f2416;
+  --qp-chat-bar: #4a2c1c;
+  --qp-chat-bubble: #c4b5a4;
+  --qp-chat-bubble-ink: #1c140e;
+  --qp-chat-line: rgba(255, 255, 255, 0.35);
+  --qp-chat-icon: #f7f4ef;
+  --qp-chat-input: #c4b5a4;
+  --qp-chat-input-ink: #1c140e;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  background: var(--qp-chat-canvas);
+  color: var(--qp-chat-icon);
+}
+
+html[data-theme="light"] .qp-chat {
+  --qp-chat-canvas: #ffffff;
+  --qp-chat-bar: #ffffff;
+  --qp-chat-bubble: #d5dde6;
+  --qp-chat-bubble-ink: #1a1d22;
+  --qp-chat-line: rgba(0, 0, 0, 0.55);
+  --qp-chat-icon: #111111;
+  --qp-chat-input: #d5dde6;
+  --qp-chat-input-ink: #1a1d22;
+}
+
+.qp-chat-header,
+.qp-chat-tools,
+.qp-chat-composer {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--qp-chat-bar);
+  border-bottom: 1px solid var(--qp-chat-line);
+  min-height: 52px;
+  padding: 0 0.4rem;
+}
+
+.qp-chat-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.qp-chat-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: 2px solid var(--qp-chat-icon);
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.qp-chat-presence {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: #d23b3b;
+  border: 2px solid var(--qp-chat-bar);
+}
+
+.qp-chat-presence[data-on="true"] {
+  background: #3ecf8e;
+}
+
+.qp-chat-name {
+  font-weight: 700;
+  font-size: 1.05rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.qp-chat-iconbtn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--qp-chat-icon);
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.qp-chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.85rem 0.7rem 1rem;
+}
+
+.qp-bubble {
+  position: relative;
+  max-width: min(78%, 28rem);
+  padding: 0.55rem 0.7rem 0.45rem;
+  border-radius: 16px;
+  background: var(--qp-chat-bubble);
+  color: var(--qp-chat-bubble-ink);
+  word-break: break-word;
+}
+
+.qp-bubble--in {
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+}
+
+.qp-bubble--out {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+}
+
+.qp-bubble--in::after,
+.qp-bubble--out::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  background: var(--qp-chat-bubble);
+}
+
+.qp-bubble--in::after {
+  left: -6px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+
+.qp-bubble--out::after {
+  right: -6px;
+  clip-path: polygon(0 0, 100% 100%, 0 100%);
+}
+
+.qp-bubble time,
+.qp-bubble .qp-meta {
+  display: block;
+  font-size: 0.72rem;
+  opacity: 0.72;
+}
+
+.qp-bubble img,
+.qp-bubble video {
+  max-width: min(240px, 100%);
+  max-height: 240px;
+  border-radius: 12px;
+  display: block;
+}
+
+.qp-chat-tools {
+  border-top: 1px solid var(--qp-chat-line);
+  border-bottom: 0;
+  overflow-x: auto;
+}
+
+.qp-chat-composer {
+  border-top: 1px solid var(--qp-chat-line);
+  border-bottom: 0;
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+
+.qp-chat-input {
+  flex: 1;
+  min-height: 40px;
+  max-height: 120px;
+  resize: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--qp-chat-input);
+  color: var(--qp-chat-input-ink);
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+}
+
+.qp-settings {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  background: var(--qp-bg-1);
+  border: 1px solid var(--qp-border);
+  min-height: 70vh;
+}
+
+.qp-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--qp-border);
+}
+
+.qp-settings-profile {
+  display: grid;
+  grid-template-columns: 1fr 140px;
+  border-bottom: 1px solid var(--qp-border);
+}
+
+.qp-settings-profile strong {
+  display: block;
+  text-align: center;
+  padding: 0.4rem;
+}
+
+@media (min-width: 900px) {
+  .qp-bubble {
+    max-width: min(42rem, 62%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

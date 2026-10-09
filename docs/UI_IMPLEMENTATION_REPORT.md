@@ -1,81 +1,44 @@
-# Quepii UI/UX implementation report
+# UI implementation report — 2026-10-09
 
-**Updated:** 2026-10-09  
-**Product go-live:** NOT READY. See `docs/PRODUCTION_READINESS_MASTER_AUDIT.md`.
+| Area | Status |
+| --- | --- |
+| Design-system foundation | Partial |
+| Light theme | Partial |
+| Dark theme | Partial |
+| Authentication and onboarding | Partial |
+| Couple connection | Partial |
+| Conversation list | Not implemented — one couple, no inbox list |
+| Messaging and composer | Partial |
+| Media and voice notes | Partial |
+| Snaps and reactions | Partial |
+| Calling | Not verified |
+| Settings and profile | Partial |
+| Privacy and device management | Partial |
+| Notifications | Partial |
+| Mobile web | Partial |
+| Desktop web | Partial |
+| Android | Partial |
+| iOS | Not verified |
+| Accessibility | Partial |
+| Regression tests | Partial — typecheck and token tests only |
 
-This pass adds a signed-in web shell and a real light theme on top of the existing dark palette. Messaging, encryption, snaps, voice, and calls were not reimplemented.
+Global CSS variables and the shared button, field, and panel now use the brown / white palette. Screen logic was not rewritten.
 
-```text
-QUEPII UI/UX IMPLEMENTATION REPORT
+| Area | Status |
+| --- | --- |
+| Web conversation, light and dark | PARTIAL |
+| Desktop full-width chat | IMPLEMENTED in CSS |
+| Web settings profile header | PARTIAL |
+| Composer and attachment toolbar | IMPLEMENTED |
+| Android / iOS visual match | PARTIAL — code updated, no device build this pass |
+| Voice, photo, video, snap actions | IMPLEMENTED — existing encrypt path |
+| GIF | NOT IMPLEMENTED — no product send path, control omitted |
+| Calling | PARTIAL — buttons start the existing call controller; a two-network call is NOT VERIFIED |
+| Mobile light theme on device | NOT VERIFIED |
 
-DESIGN SYSTEM:
-PARTIAL
+Checks this pass:
 
-WEB UI:
-PARTIAL
-
-ANDROID UI:
-NOT IMPLEMENTED
-
-iOS UI:
-NOT IMPLEMENTED
-
-MESSAGING UX:
-PARTIAL
-
-MEDIA UX:
-PARTIAL
-
-VOICE UX:
-PARTIAL
-
-SNAPS UX:
-PARTIAL
-
-CALLING UX:
-PARTIAL
-
-SECURITY UX:
-PARTIAL
-
-ACCESSIBILITY:
-PARTIAL
-
-PERFORMANCE:
-NOT IMPLEMENTED
-
-RESPONSIVE WEB:
-PARTIAL
-
-CROSS-PLATFORM CONSISTENCY:
-PARTIAL
-
-VISUAL REGRESSION:
-PARTIAL
-
-AUTOMATED TESTS:
-PARTIAL
-
-P0 UI/UX ISSUES:
-0
-
-P1 UI/UX ISSUES:
-1
-
-P2 UI/UX ISSUES:
-3
-
-NOT VERIFIED:
-7
-
-FINAL UI/UX STATUS:
-READY WITH CONDITIONS
-```
-
-P1: Android and iOS were not restyled, so the phone still uses the previous dark screens.
-
-P2: no three-column desktop chat, no command palette, theme control is 36px tall.
-
-Not verified: narrow widths, screen readers, bundle size, iOS, calls, offline, visual diffs. Light theme was checked once in the signed-in chat.
-
-Automated: token tests still expect the dark accent `#3ecf8e` and background `#0f1419`. Web typecheck is recorded in the session if it passed.
+- `pnpm --filter @quepii/web exec tsc` — pass
+- `pnpm --filter @quepii/mobile exec tsc` — pass
+- `pnpm --filter @quepii/tokens test` — 2 pass
+- Static preview of the chat CSS in a browser: dark desktop, light desktop, and a narrow width. Header, tailed bubbles, toolbar, and composer were visible. The full signed-in chat, keyboard, WebSocket, and Android/iOS builds were not exercised.

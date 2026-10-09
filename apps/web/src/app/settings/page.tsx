@@ -159,7 +159,25 @@ export default function SettingsPage() {
 
   return (
     <AppShell>
-    <main id="main" style={{ width: "100%", display: "grid", justifyItems: "center" }}>
+    <main id="main" className="qp-settings">
+      <div className="qp-settings-head">
+        <h1 style={{ margin: 0, fontSize: "1.15rem" }}>Settings</h1>
+        <Button type="button" variant="ghost" aria-label="Close settings" onClick={() => router.push("/chat")}>
+          ×
+        </Button>
+      </div>
+      <div className="qp-settings-profile">
+        <div />
+        <div>
+          <div className="qp-chat-avatar" style={{ margin: "1rem auto 0", width: 72, height: 72 }} aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <circle cx="12" cy="8" r="3.2" />
+              <path d="M5 19c1.4-3 3.8-4.5 7-4.5S17.6 16 19 19" />
+            </svg>
+          </div>
+          <strong>{displayName || "Your name"}</strong>
+        </div>
+      </div>
       <Panel title="Privacy & security">
         <p style={{ color: "var(--qp-ink-muted)" }}>
           Safer defaults apply when settings cannot be loaded. Notification previews stay generic by

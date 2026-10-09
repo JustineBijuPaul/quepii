@@ -6,6 +6,7 @@ import { VOICE_MAX_SECONDS } from "@/lib/media-validate";
 
 type Props = {
   disabled?: boolean;
+  compact?: boolean;
   onRecorded: (blob: Blob, durationSeconds: number) => Promise<void>;
 };
 
@@ -20,7 +21,7 @@ function clock(seconds: number): string {
  * Click to record, Stop to send, Cancel to discard.
  * The timer follows the microphone clock. Bars come from the live analyser.
  */
-export function VoiceRecorder({ disabled, onRecorded }: Props) {
+export function VoiceRecorder({ disabled, compact, onRecorded }: Props) {
   const [supported, setSupported] = useState<boolean | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -177,8 +178,8 @@ export function VoiceRecorder({ disabled, onRecorded }: Props) {
   return (
     <div style={{ display: "grid", gap: "0.5rem" }}>
       {phase === "idle" || phase === "failed" ? (
-        <Button type="button" variant="ghost" disabled={disabled} onClick={() => void start()} aria-label="Start recording">
-          Record voice note
+        <Button type="button" variant="ghost" disabled={disabled} onClick={() => void start()} aria-label="Record voice note">
+          {compact ? "🎙" : "Record voice note"}
         </Button>
       ) : null}
       {phase === "recording" ? (

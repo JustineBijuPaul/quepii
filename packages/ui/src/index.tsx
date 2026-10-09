@@ -22,18 +22,21 @@ export function Button({
   variant?: "primary" | "ghost" | "danger";
 }) {
   const backgrounds = {
-    primary: "linear-gradient(180deg, var(--qp-accent), var(--qp-accent-dim))",
+    primary: "var(--qp-accent)",
     ghost: "transparent",
-    danger: "linear-gradient(180deg, #f07878, var(--qp-danger))",
+    danger: "transparent",
   };
   return (
     <button
       {...props}
       style={{
-        border: variant === "ghost" ? "1px solid rgba(255,255,255,0.15)" : "none",
+        border:
+          variant === "primary"
+            ? "1px solid transparent"
+            : "1px solid var(--qp-border)",
         background: backgrounds[variant],
-        color: variant === "ghost" ? "var(--qp-ink)" : "var(--qp-accent-ink)",
-        borderRadius: 999,
+        color: variant === "primary" ? "var(--qp-accent-ink)" : variant === "danger" ? "var(--qp-danger)" : "var(--qp-ink)",
+        borderRadius: "var(--qp-radius)",
         padding: "0.7rem 1.15rem",
         minHeight: 44,
         fontWeight: 650,
@@ -71,9 +74,9 @@ export function TextField({
         style={{
           width: "100%",
           borderRadius: varRadius(),
-          border: "1px solid rgba(255,255,255,0.12)",
-          background: "rgba(255,255,255,0.04)",
-          color: "var(--qp-ink)",
+          border: "1px solid var(--qp-border)",
+          background: "var(--qp-surface)",
+          color: "var(--qp-on-surface)",
           padding: "0.85rem 1rem",
           fontSize: "1rem",
           fontFamily: "var(--qp-font-body)",

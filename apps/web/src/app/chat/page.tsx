@@ -3,9 +3,9 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { decodePublicKey, encodePublicKey, encryptMedia } from "@quepii/crypto";
-import { Button, Panel, TextField } from "@quepii/ui";
+import { Button } from "@quepii/ui";
 import { api } from "@/lib/api";
-import { encodeBytes, getMessagingProtocol } from "@/lib/keystore";
+import { encodeBytes, getLocalDeviceId, getMessagingProtocol } from "@/lib/keystore";
 import { saveMessagePlaintext, sealLegacyPlaintext } from "@/lib/message-plaintext";
 import { encryptAndUploadMedia } from "@/lib/media";
 import { getAccessToken } from "@/lib/session";
@@ -54,6 +54,8 @@ export default function ChatPage() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [partnerDeviceId, setPartnerDeviceId] = useState<string | null>(null);
   const [partnerName, setPartnerName] = useState("Partner");
+  const [myDeviceId, setMyDeviceId] = useState<string | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [text, setText] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -230,6 +232,7 @@ export default function ChatPage() {
             }),
           );
         setMessages(upsertLocal(withLocal, localOnly));
+        setMyDeviceId(await getLocalDeviceId().catch(() => null));
         setReady(true);
         setPageState("ready");
         void runOutboxFlush();
@@ -904,12 +907,7 @@ export default function ChatPage() {
       <AppShell>
       <main
         id="main"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          width: "100%",
-          boxSizing: "border-box",
-        }}
+        className="qp-chat"
         onDragOver={(e) => {
           e.preventDefault();
           setDragOver(true);
@@ -922,10 +920,28 @@ export default function ChatPage() {
           if (file) stageFile(file, false);
         }}
       >
-        <Panel wide title={`Chat with ${partnerName}`}>
-          <p style={{ color: "var(--qp-ink-muted)", marginTop: 0 }}>
-            {copy.security.encrypted}. The server only sees ciphertext.
-          </p>
+        <header className="qp-chat-header">
+          <div className="qp-chat-avatar" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <circle cx="12" cy="8" r="3.2" />
+              <path d="M5 19c1.4-3 3.8-4.5 7-4.5S17.6 16 19 19" />
+            </svg>
+            <span className="qp-chat-presence" data-on={presence === "online" ? "true" : "false"} />
+          </div>
+          <h1 className="qp-chat-name">{partnerName}</h1>
+          <button type="button" className="qp-chat-iconbtn" disabled={!ready} aria-label="Start voice call" onClick={() => void startCall("audio")}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 3h3l1.5 4-2 1.5a12 12 0 0 0 6 6L17 13l4 1.5V18a2 2 0 0 1-2 2A15 15 0 0 1 4 5a2 2 0 0 1 3-2z" /></svg>
+          </button>
+          <button type="button" className="qp-chat-iconbtn" disabled={!ready} aria-label="Start video call" onClick={() => void startCall("video")}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="7" width="12" height="10" rx="2" /><path d="M15 11l6-3v8l-6-3z" /></svg>
+          </button>
+          <button type="button" className="qp-chat-iconbtn" aria-label="Settings" onClick={() => router.push("/settings")}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="3" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" /></svg>
+          </button>
+        </header>
+        <p className="qp-meta" style={{ margin: "0.35rem 0.7rem 0", fontSize: "0.75rem", opacity: 0.8 }}>
+          {copy.security.encrypted}
+        </p>
           <OfflineBanner online={online} />
           {dragOver ? (
             <p style={{ color: "var(--qp-accent)" }} aria-live="polite">
@@ -959,16 +975,7 @@ export default function ChatPage() {
               stickToBottomRef.current = nearBottom;
               if (nearBottom) setUnseenBelow(false);
             }}
-            style={{
-              margin: "1rem 0",
-              flex: 1,
-              minHeight: "min(55vh, 520px)",
-              maxHeight: "min(65vh, 640px)",
-              overflow: "auto",
-              display: "grid",
-              gap: "0.5rem",
-              alignContent: "start",
-            }}
+            className="qp-chat-log"
           >
             {ready && visibleMessages.length === 0 ? (
               <AsyncStateView
@@ -980,17 +987,12 @@ export default function ChatPage() {
               visibleMessages.map((m) => {
                 const body = displayBody(m);
                 const reacts = reactionsForMessage(messages, m.message_id);
+                const mine = Boolean(myDeviceId && m.sender_device_id === myDeviceId);
                 return (
                   <article
                     key={m.message_id}
                     aria-label={`Message at ${m.created_at}`}
-                    style={{
-                      padding: "0.65rem 0.8rem",
-                      borderRadius: 12,
-                      background: "rgba(0,0,0,0.22)",
-                      fontSize: "0.85rem",
-                      wordBreak: "break-word",
-                    }}
+                    className={mine ? "qp-bubble qp-bubble--out" : "qp-bubble qp-bubble--in"}
                   >
                     <div style={{ color: "var(--qp-ink-muted)", fontSize: "0.75rem" }}>
                       <time dateTime={m.created_at}>{m.created_at}</time>
@@ -1138,10 +1140,45 @@ export default function ChatPage() {
               Load older messages
             </Button>
           ) : null}
-          <form onSubmit={send} style={{ display: "grid", gap: "0.75rem" }} aria-label="Compose message">
-            <TextField
-              label="Message"
-              placeholder="Write something private"
+          {toolsOpen ? (
+            <div className="qp-chat-tools" role="toolbar" aria-label="Attachments">
+              <button type="button" className="qp-chat-iconbtn" aria-label="Insert emoji" onClick={() => setText((t) => `${t}🙂`)}>🙂</button>
+              <label className="qp-chat-iconbtn" aria-label="Take photo" style={{ display: "grid", placeItems: "center" }}>
+                <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { stageFile(e.target.files?.[0] ?? null, false); e.currentTarget.value = ""; }} />
+                ⌕
+              </label>
+              <label className="qp-chat-iconbtn" aria-label="Attach file" style={{ display: "grid", placeItems: "center" }}>
+                <input type="file" hidden accept="image/*,application/pdf,video/mp4,video/webm,video/quicktime" onChange={(e) => { stageFile(e.target.files?.[0] ?? null, false); e.currentTarget.value = ""; }} />
+                📄
+              </label>
+              <label className="qp-chat-iconbtn" aria-label="Snap" style={{ display: "grid", placeItems: "center" }}>
+                <input type="file" hidden accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(e) => { stageFile(e.target.files?.[0] ?? null, true); e.currentTarget.value = ""; }} />
+                ◎
+              </label>
+              {stickerKeys.slice(0, 6).map((key) => (
+                <button key={key} type="button" className="qp-chat-iconbtn" aria-label={`Send sticker ${key}`} onClick={() => sendSticker(key)}>☺</button>
+              ))}
+            </div>
+          ) : null}
+          <form
+            onSubmit={send}
+            className="qp-chat-composer"
+            aria-label="Compose message"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && (e.target as HTMLElement).tagName === "TEXTAREA") {
+                e.preventDefault();
+                e.currentTarget.requestSubmit();
+              }
+            }}
+          >
+            <button type="button" className="qp-chat-iconbtn" aria-expanded={toolsOpen} aria-label={toolsOpen ? "Close attachments" : "Open attachments"} onClick={() => setToolsOpen((v) => !v)}>
+              {toolsOpen ? "×" : "+"}
+            </button>
+            <textarea
+              className="qp-chat-input"
+              rows={1}
+              placeholder="Type here"
+              aria-label="Message"
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
@@ -1150,103 +1187,24 @@ export default function ChatPage() {
                 typingTimer.current = setTimeout(() => emitTyping(false), 1500);
               }}
             />
-            <Button type="submit" disabled={!ready}>
-              Encrypt & send
-            </Button>
+            {text.trim() ? (
+              <button type="submit" className="qp-chat-iconbtn" disabled={!ready} aria-label="Send message">➤</button>
+            ) : (
+              <VoiceRecorder compact disabled={!ready} onRecorded={sendVoiceBlob} />
+            )}
           </form>
-          {stickerKeys.length ? (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginTop: "0.75rem" }}>
-              {stickerKeys.map((key) => (
-                <Button key={key} variant="ghost" type="button" onClick={() => sendSticker(key)}>
-                  {key}
-                </Button>
-              ))}
-            </div>
+          {uploadStatus === "UPLOADING" || uploadStatus === "ENCRYPTING" ? (
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                uploadAbortRef.current?.abort();
+                setUploadStatus("CANCELLED");
+              }}
+            >
+              Cancel upload
+            </Button>
           ) : null}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.75rem" }}>
-            <label style={{ cursor: "pointer" }}>
-              <span
-                style={{
-                  display: "inline-block",
-                  padding: "0.45rem 0.8rem",
-                  borderRadius: 10,
-                  background: "rgba(0,0,0,0.22)",
-                  fontSize: "0.85rem",
-                }}
-              >
-                Attach file
-              </span>
-              <input
-                type="file"
-                hidden
-                accept="image/*,application/pdf,video/mp4,video/webm,video/quicktime"
-                aria-label="Attach file"
-                onChange={(e) => {
-                  stageFile(e.target.files?.[0] ?? null, false);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </label>
-            <label style={{ cursor: "pointer" }}>
-              <span
-                style={{
-                  display: "inline-block",
-                  padding: "0.45rem 0.8rem",
-                  borderRadius: 10,
-                  background: "rgba(0,0,0,0.22)",
-                  fontSize: "0.85rem",
-                }}
-              >
-                Snap
-              </span>
-              <input
-                type="file"
-                accept="image/*,video/mp4,video/webm,video/quicktime"
-                hidden
-                aria-label="Snap"
-                onChange={(e) => {
-                  stageFile(e.target.files?.[0] ?? null, true);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </label>
-            <label style={{ cursor: "pointer" }}>
-              <span
-                style={{
-                  display: "inline-block",
-                  padding: "0.45rem 0.8rem",
-                  borderRadius: 10,
-                  background: "rgba(0,0,0,0.22)",
-                  fontSize: "0.85rem",
-                }}
-              >
-                Take photo
-              </span>
-              <input
-                type="file"
-                accept="image/*"
-                capture="environment"
-                hidden
-                aria-label="Take photo"
-                onChange={(e) => {
-                  stageFile(e.target.files?.[0] ?? null, false);
-                  e.currentTarget.value = "";
-                }}
-              />
-            </label>
-            {uploadStatus === "UPLOADING" || uploadStatus === "ENCRYPTING" ? (
-              <Button
-                type="button"
-                variant="danger"
-                onClick={() => {
-                  uploadAbortRef.current?.abort();
-                  setUploadStatus("CANCELLED");
-                }}
-              >
-                Cancel upload
-              </Button>
-            ) : null}
-          </div>
           {videoDraft ? (
             <div style={{ marginTop: "0.75rem", display: "grid", gap: "0.5rem" }}>
               <video
@@ -1308,9 +1266,6 @@ export default function ChatPage() {
               </div>
             </div>
           ) : null}
-          <div style={{ marginTop: "0.75rem" }}>
-            <VoiceRecorder disabled={!ready} onRecorded={sendVoiceBlob} />
-          </div>
           {status ? (
             <p style={{ color: "var(--qp-accent)" }} aria-live="polite">
               {status}
@@ -1321,33 +1276,6 @@ export default function ChatPage() {
               {error}
             </p>
           ) : null}
-          <div style={{ marginTop: "1rem", display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={!ready}
-              onClick={() => void startCall("audio")}
-              aria-label="Start audio call"
-            >
-              Audio call
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={!ready}
-              onClick={() => void startCall("video")}
-              aria-label="Start video call"
-            >
-              Video call
-            </Button>
-            <Button variant="ghost" onClick={() => router.push("/settings")}>
-              Settings
-            </Button>
-            <Button variant="ghost" onClick={() => router.push("/devices")}>
-              Devices
-            </Button>
-          </div>
-        </Panel>
       </main>
       </AppShell>
     </PrivacyShield>

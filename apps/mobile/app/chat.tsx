@@ -39,8 +39,8 @@ import {
 } from "../src/lib/chat-sync";
 import { copy } from "@quepii/tokens";
 import {
-  clearLocalClientState,
   getAccessToken,
+  getDeviceId,
 } from "../src/lib/session";
 import {
   downloadAndDecryptMedia,
@@ -78,6 +78,8 @@ export default function ChatScreen() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [partnerDeviceId, setPartnerDeviceId] = useState<string | null>(null);
   const [partnerName, setPartnerName] = useState("Partner");
+  const [myDeviceId, setMyDeviceId] = useState<string | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [messages, setMessages] = useState<SyncedChatMessage[]>([]);
   const [text, setText] = useState("");
   const [status, setStatus] = useState<string | null>(null);
@@ -190,6 +192,7 @@ export default function ChatScreen() {
         }
         setConversationId(connection.conversation_id);
         setPartnerName(connection.partner.display_name ?? "Partner");
+        setMyDeviceId(await getDeviceId());
         const partnerDevices = await api.listPartnerDevices();
         const target = partnerDevices.devices[0];
         if (!target) {
@@ -820,11 +823,6 @@ export default function ChatScreen() {
     await runOutboxFlush();
   }
 
-  async function logout() {
-    await clearLocalClientState();
-    router.replace("/auth");
-  }
-
   function deliveryLabel(d?: UiDelivery): string {
     if (!d) return "";
     return copy.delivery[d] ?? "";
@@ -1036,6 +1034,9 @@ export default function ChatScreen() {
       <Stack.Screen
         options={{
           title: partnerName,
+          headerStyle: { backgroundColor: "#4a2c1c" },
+          headerTintColor: "#f7f4ef",
+          headerTitleStyle: { fontWeight: "700" },
           headerRight: () => (
             <View style={{ flexDirection: "row", gap: 10, marginRight: 8 }}>
               <Pressable
@@ -1060,9 +1061,6 @@ export default function ChatScreen() {
                 accessibilityLabel="Settings"
               >
                 <Text style={{ color: colors.muted }}>Settings</Text>
-              </Pressable>
-              <Pressable onPress={logout} accessibilityRole="button" accessibilityLabel="Sign out">
-                <Text style={{ color: colors.muted }}>Sign out</Text>
               </Pressable>
             </View>
           ),
@@ -1145,7 +1143,10 @@ export default function ChatScreen() {
             }
             renderItem={({ item: m }) => (
               <Pressable
-                style={styles.bubble}
+                style={[
+                  styles.bubble,
+                  myDeviceId && m.sender_device_id === myDeviceId ? styles.bubbleOut : styles.bubbleIn,
+                ]}
                 accessibilityLabel={`Message ${deliveryLabel(m.delivery)}`}
                 onLongPress={() => {
                   if (m.message_type === "reaction") return;
@@ -1183,7 +1184,8 @@ export default function ChatScreen() {
             </View>
           ) : null}
 
-          <View style={styles.composer}>
+          {toolsOpen ? (
+            <View style={styles.composer}>
             <Pressable
               style={styles.iconBtn}
               onPress={() => setStickerOpen(true)}
@@ -1233,9 +1235,20 @@ export default function ChatScreen() {
             >
               <Text style={styles.iconTxt}>🎙</Text>
             </Pressable>
+            </View>
+          ) : null}
+          <View style={styles.composer}>
+            <Pressable
+              style={styles.iconBtn}
+              onPress={() => setToolsOpen((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel={toolsOpen ? "Close attachments" : "Open attachments"}
+            >
+              <Text style={styles.iconTxt}>{toolsOpen ? "×" : "+"}</Text>
+            </Pressable>
             <TextInput
               style={styles.input}
-              placeholder="Write something private"
+              placeholder="Type here"
               placeholderTextColor={colors.muted}
               value={text}
               multiline
@@ -1247,19 +1260,27 @@ export default function ChatScreen() {
               }}
               accessibilityLabel="Message"
             />
-            <Pressable
-              style={[styles.send, (!ready || sending || !text.trim()) && { opacity: 0.5 }]}
-              onPress={() => void sendText()}
-              disabled={!ready || sending || !text.trim()}
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-            >
-              {sending ? (
-                <ActivityIndicator color={colors.accentInk} />
-              ) : (
-                <Text style={styles.ctaText}>Send</Text>
-              )}
-            </Pressable>
+            {text.trim() ? (
+              <Pressable
+                style={[styles.send, (!ready || sending) && { opacity: 0.5 }]}
+                onPress={() => void sendText()}
+                disabled={!ready || sending}
+                accessibilityRole="button"
+                accessibilityLabel="Send message"
+              >
+                {sending ? <ActivityIndicator color={colors.accentInk} /> : <Text style={styles.ctaText}>➤</Text>}
+              </Pressable>
+            ) : (
+              <Pressable
+                style={styles.iconBtn}
+                onPress={() => void startRecording()}
+                disabled={!ready || recording}
+                accessibilityRole="button"
+                accessibilityLabel="Record voice note"
+              >
+                <Text style={styles.iconTxt}>🎙</Text>
+              </Pressable>
+            )}
           </View>
           {status ? <Text style={styles.status}>{status}</Text> : null}
           {error ? (
@@ -1323,14 +1344,15 @@ const styles = StyleSheet.create({
   meta: { color: colors.muted, fontSize: 12, marginBottom: 6 },
   bubble: {
     backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 12,
-    marginVertical: 4,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderRadius: 16,
+    padding: 10,
+    marginVertical: 6,
+    maxWidth: "78%",
   },
+  bubbleIn: { alignSelf: "flex-start", borderBottomLeftRadius: 4 },
+  bubbleOut: { alignSelf: "flex-end", borderBottomRightRadius: 4 },
   time: { color: colors.muted, fontSize: 11, marginBottom: 4 },
-  ink: { color: colors.ink, fontSize: 15, lineHeight: 21 },
+  ink: { color: "#1c140e", fontSize: 15, lineHeight: 21 },
   muted: { color: colors.muted, fontSize: 13 },
   danger: { color: colors.danger, marginTop: 4 },
   retry: { color: colors.accent, marginTop: 8, fontWeight: "700" },

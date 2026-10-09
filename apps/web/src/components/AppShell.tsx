@@ -60,7 +60,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           {theme === "dark" ? "Dark" : theme === "light" ? "Light" : "System"}
         </button>
       </header>
-      <div className="qp-shell-main">{children as never}</div>
+      <div className={pathname === "/chat" ? "qp-shell-main qp-shell-main--chat" : "qp-shell-main"}>
+        {children as never}
+      </div>
     </div>
   );
 }

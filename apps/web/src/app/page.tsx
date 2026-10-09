@@ -20,7 +20,7 @@ export default function HomePage() {
         <h1
           style={{
             fontFamily: "var(--qp-font-display)",
-            fontSize: "clamp(3rem, 8vw, 4.5rem)",
+            fontSize: "clamp(2rem, 5vw, 2.75rem)",
             margin: "0 0 0.75rem",
             letterSpacing: "-0.03em",
           }}
