@@ -505,10 +505,10 @@ DATABASE:
 PARTIAL
 
 BACKUPS:
-NOT VERIFIED
+PARTIAL
 
 DISASTER RECOVERY:
-NOT VERIFIED
+PARTIAL
 
 OCI INFRASTRUCTURE:
 PARTIAL
@@ -517,7 +517,7 @@ SECRETS MANAGEMENT:
 NOT READY
 
 MONITORING:
-NOT VERIFIED
+PARTIAL
 
 CI/CD:
 PARTIAL
@@ -547,3 +547,19 @@ NOT READY
 PARTIAL module count is 100 − 4 implemented − 4 not implemented − 1 blocked − 14 not verified = 77.
 
 Controlled beta conditions: tell testers there is no reliable phone push, calls are unverified, iOS is unsupported, the server is one disk, and old sessions may not decrypt. Do not open a public signup link until the P1 restore, secret, security-suite, and cross-device items are done.
+
+## Implementation update — 2026-10-09
+
+Work landed on the live VM and in this repo. Items not listed here stay as scored above.
+
+| Item | What shipped | Still open |
+| --- | --- | --- |
+| 66 / 30 Push worker | `quepii-worker` is in `docker-compose.oci.yml` and running. It expires snaps, deletes abandoned uploads, and drains the Redis push outbox. | FCM, APNs, and Web Push credentials are not set. A device has not received a notification. |
+| 68 TURN | coturn is on the host network with an HMAC secret that matches the API. The secret is only in the server env file. | A call across two networks was not placed. The cloud firewall for UDP/TCP 3478 was not confirmed. |
+| 81–82 Backup | `pg-backup.sh` produced a dump. That dump restored into a scratch database; message rows were counted; the scratch database was dropped. A daily cron is installed. | The dump sits on the same VM disk. It is not encrypted and not copied off the box. Media files are not in the dump. |
+| 83 Alerts | A health watch runs every five minutes and appends `ok` or `ALERT` to `~/quepii-health.log`. | There is no pager. Disk-full and backup-failure are not wired to an external notifier. |
+| 80 Media | Ciphertext stays on the private Docker volume. Nothing is served as a public object URL. | It is still one disk, not a private bucket. |
+| 70 Crypto | `docs/CRYPTO_V1_ACCEPTANCE.md` records X3DH plus the symmetric ratchet as the shipping protocol. | Double Ratchet stays BLOCKED. No custom ratchet was added. |
+| Redis | Eviction is `volatile-ttl`, so keys without a TTL are not dropped to free memory. | The 64mb cap can still reject writes when memory is full. |
+
+Public beta and full production stay **NOT READY**.
